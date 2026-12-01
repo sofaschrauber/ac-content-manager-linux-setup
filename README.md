@@ -1,5 +1,7 @@
 # Assetto Corsa Content Manager für Linux einrichten, Version 1.5.1
 
+Deutsch · [English](README.en.md)
+
 Ein Programm für Linux, das den Content Manager für Assetto Corsa (Steam) einrichtet, mit Proton und der Grafik-Erweiterung CSP. Du drückst einen Knopf, mehr musst du nicht tun.
 
 ![Startseite](bilder/start.png)
