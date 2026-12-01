@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Assetto Corsa einrichten
+Comment=Assetto Corsa mit Content Manager unter Linux einrichten
+Exec=sh -c "cd \\"\\$(dirname \\"%k\\")\\" && exec python3 -m ac_einrichten"
+Terminal=false
+Categories=Game;Utility;

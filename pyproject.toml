@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ac-einrichten"
+version = "1.5.0"
+description = "Assetto Corsa mit Content Manager unter Linux einrichten, per Knopfdruck"
+requires-python = ">=3.9"
+license = { text = "GPL-2.0-only" }
+dependencies = ["PySide6-Essentials"]
+
+[tool.setuptools]
+packages = ["ac_einrichten"]
+
+[tool.setuptools.package-data]
+ac_einrichten = ["vendor/*", "assets/*"]

@@ -1,0 +1,1921 @@
+#!/usr/bin/env bash
+#
+# assetto-corsa-setup: make a Steam install of Assetto Corsa playable on Linux,
+# with Content Manager and Custom Shaders Patch set up and nothing left to click.
+#
+# Install Assetto Corsa in Steam, then run this. It is safe to run again.
+#
+# Based on https://github.com/sihawido/assettocorsa-linux-setup, made
+# non-interactive and extended to configure Content Manager. GPL-2.0, like it.
+
+set -euo pipefail
+
+APPID=244210
+PROTON_DEFAULT="GE-Proton11-7"        # newest GE-Proton tested with AC + CM
+PROTON="${PROTON:-$PROTON_DEFAULT}"
+CSP_VERSION_DEFAULT="0.2.11"
+CSP_VERSION="${CSP_VERSION:-}"        # set to force (re)installing that version
+FIRST_RUN_TIMEOUT=1800                # seconds to wait for Proton's first-run fixes
+
+CACHE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/assetto-corsa-setup"
+PLUGIN_CACHE="$CACHE_DIR/plugins"
+AC_DESKTOP="$HOME/.local/share/applications/Assetto Corsa.desktop"
+
+FRESH=0
+SCALE=""
+INSTALL_CSP=1
+AC_COMMON=""
+PURE_ARCHIVE=""
+PURE_MODE=auto
+HUD_ARCHIVE=""
+HUD_MODE=auto
+INSTALL_MOZA_TELEMETRY=1
+LFM_INSTALLER=""
+LFM_MODE=auto
+COACH_EXE=""
+COACH_MODE=auto
+
+if [[ -t 1 ]]; then
+  bold=$'\033[1m'; yellow=$'\033[33m'; red=$'\033[1;31m'; reset=$'\033[0m'
+else
+  bold=""; yellow=""; red=""; reset=""
+fi
+
+step() { echo "${bold}==>${reset} $*"; }
+info() { echo "    $*"; }
+warn() { echo "${yellow}warning:${reset} $*" >&2; }
+die()  { echo "${red}error:${reset} $*" >&2; exit 1; }
+
+trap 'echo "${red}error:${reset} command failed at line $LINENO: $BASH_COMMAND" >&2' ERR
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") [options]
+
+Sets up Assetto Corsa (Steam app $APPID) on Linux:
+  - installs GE-Proton ($PROTON_DEFAULT unless told otherwise) and tells
+    Steam to use it for Assetto Corsa
+  - installs Content Manager in place of the stock launcher
+  - installs Custom Shaders Patch and the fonts both need
+  - creates the Wine prefix by running the game once, and waits for it
+  - points Content Manager at the game, picks your Steam profile and
+    restores its plugins, so it opens ready to use
+  - gives Content Manager a proper interface font (Selawik, Microsoft's open
+    Segoe UI stand-in) and scales it to match your display
+
+Options:
+  --fresh          delete the Wine prefix and rebuild it (game settings, Content
+                   Manager settings, presets and plugins are kept)
+  --no-csp         do not install Custom Shaders Patch
+  --pure ZIP       install your locally downloaded Pure 3.59 ZIP and a natural
+                   SDR preset (default: detect Pure 3.59*.zip in Downloads)
+  --no-pure        skip local Pure detection and installation
+  --hud ZIP        install your local CMRT Essential or Complete HUD ZIP
+                   (default: detect Downloads, preferring Complete)
+  --no-hud         skip local HUD detection and installation
+  --no-moza-telemetry  skip the CSP app that sends exact RPM limits to MOZA
+  --lfm EXE        install your downloaded LFM App Setup 1.1.13.exe in AC's
+                   Proton prefix (default: detect it in Downloads)
+  --no-lfm         skip LFM detection and installation
+  --coach EXE      install your downloaded TheTenths client 1.10.98 in AC's
+                   Proton prefix (default: detect thetenths-client.exe in Downloads)
+  --no-coach       skip TheTenths detection and installation
+  --proton TAG     GE-Proton release to use: a tag such as GE-Proton11-7, or
+                   "latest" (default $PROTON_DEFAULT). Switching rebuilds the
+                   Wine prefix, keeping settings as --fresh does.
+  --scale N        Content Manager interface scale, e.g. 1.5 (default: your
+                   display's scale, set once so later changes in Content
+                   Manager are kept; passing it overrides them)
+  --ac-path DIR    path to steamapps/common/assettocorsa, if it is not found
+  -h, --help       show this help
+
+Environment:
+  PROTON           same as --proton
+  CSP_VERSION      install this Custom Shaders Patch version, replacing the
+                   installed one (default $CSP_VERSION_DEFAULT, only if none is installed)
+EOF
+}
+
+while (( $# )); do
+  case "$1" in
+    --fresh) FRESH=1 ;;
+    --no-csp) INSTALL_CSP=0 ;;
+    --pure) [[ $# -ge 2 && -f "$2" ]] || die "--pure needs a local Pure 3.59 ZIP"; PURE_ARCHIVE="$2"; PURE_MODE=explicit; shift ;;
+    --no-pure) PURE_MODE=skip; PURE_ARCHIVE="" ;;
+    --hud) [[ $# -ge 2 && -f "$2" ]] || die "--hud needs a local CMRT Essential or Complete HUD ZIP"; HUD_ARCHIVE="$2"; HUD_MODE=explicit; shift ;;
+    --no-hud) HUD_MODE=skip; HUD_ARCHIVE="" ;;
+    --no-moza-telemetry) INSTALL_MOZA_TELEMETRY=0 ;;
+    --lfm) [[ $# -ge 2 && -f "$2" ]] || die "--lfm needs a local LFM App Setup EXE"; LFM_INSTALLER="$2"; LFM_MODE=explicit; shift ;;
+    --no-lfm) LFM_MODE=skip; LFM_INSTALLER="" ;;
+    --coach) [[ $# -ge 2 && -f "$2" ]] || die "--coach needs a local TheTenths client EXE"; COACH_EXE="$2"; COACH_MODE=explicit; shift ;;
+    --no-coach) COACH_MODE=skip; COACH_EXE="" ;;
+    --proton) [[ $# -ge 2 ]] || die "--proton needs a release tag or latest"; PROTON="$2"; shift ;;
+    --scale) [[ $# -ge 2 && "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--scale needs a number such as 1.5"; SCALE="$2"; shift ;;
+    --ac-path) [[ $# -ge 2 ]] || die "--ac-path needs a directory"; AC_COMMON="${2%/}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown option: $1" ;;
+  esac
+  shift
+done
+
+[[ "$(id -u)" != "0" ]] || die "do not run this as root"
+
+for bin in curl tar unzip python3 sha512sum pgrep; do
+  command -v "$bin" > /dev/null || die "$bin is not installed"
+done
+
+mkdir -p "$CACHE_DIR"
+TMP="$(mktemp -d "$CACHE_DIR/setup-XXXXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+download() { # url destination
+  curl -fL --retry 3 --progress-bar -o "$2" "$1" || die "download failed: $1"
+}
+
+# ---------------------------------------------------------------- locating --
+
+# Every Steam installation we know about: "kind|directory".
+steam_candidates() {
+  local native="$HOME/.local/share/Steam"
+  if [[ ! -d "$native" ]] && [[ -L "$HOME/.steam/root" ]]; then
+    native="$(readlink -f "$HOME/.steam/root")"
+  fi
+  echo "native|$native"
+  echo "flatpak|$HOME/.var/app/com.valvesoftware.Steam/data/Steam"
+  echo "snap|$HOME/snap/steam/common/.local/share/Steam"
+}
+
+library_paths() { # steam_dir
+  local vdf="$1/steamapps/libraryfolders.vdf"
+  echo "$1"
+  [[ -f "$vdf" ]] && grep -oP '"path"\s+"\K[^"]+' "$vdf" | sed 's|\\\\|/|g'
+  return 0
+}
+
+find_steam_and_ac() {
+  local kind dir lib found_steam=0
+  while IFS='|' read -r kind dir; do
+    [[ -d "$dir" ]] || continue
+    found_steam=1
+    if [[ -n "$AC_COMMON" ]]; then
+      STEAM_KIND="$kind"; STEAM_DIR="$dir"
+      return 0
+    fi
+    while IFS= read -r lib; do
+      if [[ -d "$lib/steamapps/common/assettocorsa" ]]; then
+        STEAM_KIND="$kind"; STEAM_DIR="$dir"
+        AC_COMMON="$lib/steamapps/common/assettocorsa"
+        return 0
+      fi
+    done < <(library_paths "$dir")
+  done < <(steam_candidates)
+  (( found_steam )) || die "Steam is not installed"
+  die "Assetto Corsa is not installed. Install it in Steam first, or pass --ac-path."
+}
+
+STEAM_KIND=""; STEAM_DIR=""
+find_steam_and_ac
+
+[[ "$(basename "$AC_COMMON")" == "assettocorsa" && -d "$AC_COMMON" ]] \
+  || die "'$AC_COMMON' is not a steamapps/common/assettocorsa directory"
+[[ -f "$AC_COMMON/acs.exe" ]] \
+  || die "Assetto Corsa in '$AC_COMMON' is incomplete; let Steam finish installing it"
+
+case "$STEAM_KIND" in
+  native)  STEAM_CMD=(steam) ;;
+  flatpak) STEAM_CMD=(flatpak run com.valvesoftware.Steam) ;;
+  snap)    STEAM_CMD=(snap run steam) ;;
+esac
+
+STEAMAPPS="${AC_COMMON%/common/assettocorsa}"
+COMPATDATA="$STEAMAPPS/compatdata/$APPID"
+PFX="$COMPATDATA/pfx"
+WIN_USER="$PFX/drive_c/users/steamuser"
+AC_DOCS="$WIN_USER/Documents/Assetto Corsa"
+CM_DATA="$WIN_USER/AppData/Local/AcTools Content Manager"
+LFM_DATA="$WIN_USER/AppData/Roaming/lfm-hub"
+LFM_APP="$WIN_USER/AppData/Local/Programs/LFM App"
+COACH_DATA="$WIN_USER/AppData/Roaming/TheTenths"
+COACH_APP="$WIN_USER/AppData/Local/Programs/TheTenths"
+CONFIG_BACKUP="$STEAMAPPS/compatdata/$APPID.assetto-corsa-setup"
+READY_MARKER="$COMPATDATA/.assetto-corsa-setup-ready"
+COMPAT_TOOLS_DIR="$STEAM_DIR/compatibilitytools.d"
+WIN_AC_ROOT="Z:${AC_COMMON//\//\\}"
+
+step "Found Assetto Corsa"
+info "$AC_COMMON ($STEAM_KIND Steam)"
+
+if [[ "$(findmnt -no FSTYPE --target "$AC_COMMON" 2> /dev/null)" =~ ^(ntfs|ntfs3|fuseblk|exfat|vfat)$ ]]; then
+  warn "Assetto Corsa is on a Windows filesystem; Proton games are unreliable there."
+fi
+
+# --------------------------------------------------------------- processes --
+
+steam_running() { pgrep -x steam > /dev/null; }
+game_session_running() { pgrep -f "SteamLaunch AppId=$APPID" > /dev/null; }
+# Wine processes of the launcher / Content Manager and of the simulator itself.
+launcher_pids() { pgrep -f '^[A-Za-z]:\\.*\\AssettoCorsa\.exe' || true; }
+
+stop_game_session() {
+  local pids i
+  pids="$(launcher_pids)"
+  # shellcheck disable=SC2086
+  [[ -z "$pids" ]] || kill $pids 2> /dev/null || true
+  for (( i = 0; i < 30; i++ )); do
+    game_session_running || return 0
+    sleep 1
+  done
+  pkill -f "SteamLaunch AppId=$APPID" || true
+  sleep 2
+}
+
+stop_steam() {
+  local i
+  steam_running || return 0
+  info "Closing Steam so it picks up the change..."
+  "${STEAM_CMD[@]}" -shutdown > /dev/null 2>&1 || true
+  for (( i = 0; i < 60; i++ )); do
+    steam_running || { sleep 2; return 0; }
+    sleep 1
+  done
+  die "Steam did not close; quit it and run this again"
+}
+
+if game_session_running || [[ -n "$(launcher_pids)" ]] || pgrep -f '\\acs(_x86)?\.exe' > /dev/null; then
+  die "Assetto Corsa or Content Manager is running; close it and run this again"
+fi
+
+# --------------------------------------------------------------- local Pure --
+
+# Pure is supplied by the user. No Pure files or download URLs are distributed.
+pure_setup() { # check | install
+  python3 - "$1" "$PURE_ARCHIVE" "$AC_COMMON" "$AC_DOCS" "$CACHE_DIR" <<'PY_PURE'
+import configparser
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import sys
+import tempfile
+from datetime import datetime
+import zipfile
+
+mode, archive, game, documents, cache = sys.argv[1:]
+game, documents, cache = map(Path, (game, documents, cache))
+root_name = "Pure 3.59"
+required = (
+    "extension/weather/Pure LCS/manifest.ini",
+    "extension/weather/pure/manifest.ini",
+    "extension/weather/Pure LCS/weather.lua",
+    "extension/weather-controllers/pureCtrl static/controller.lua",
+    "system/cfg/ppfilters/pure.ini",
+    "system/cfg/ppfilters/purelcs_scripts/pure.lua",
+    "apps/lua/PureConfig/manifest.ini",
+)
+
+def ini(path):
+    result = configparser.ConfigParser(interpolation=None, strict=False)
+    result.optionxform = str
+    if path.exists():
+        result.read(path, encoding="utf-8-sig")
+    return result
+
+def atomic_text(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".pure-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(text)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+with zipfile.ZipFile(archive) as bundle:
+    entries, seen = [], set()
+    for member in bundle.infolist():
+        name = member.filename
+        parts = PurePosixPath(name).parts
+        if (not parts or name.startswith("/") or "\\" in name or ".." in parts
+                or any(":" in part for part in parts)
+                or stat.S_ISLNK(member.external_attr >> 16) or member.flag_bits & 1):
+            raise SystemExit("Pure archive contains an unsafe or encrypted entry")
+        if member.is_dir() or parts[0] != root_name:
+            continue
+        rel = PurePosixPath(*parts[1:])
+        if str(rel).casefold() in seen:
+            raise SystemExit("Pure archive contains duplicate paths")
+        seen.add(str(rel).casefold())
+        if not rel.parts or rel.parts[0] not in {
+            "apps", "content", "extension", "system", "_LICENSE and COPYRIGHT.txt", "description.jsgme"
+        }:
+            continue
+        destination = game / rel
+        if not destination.resolve().is_relative_to(game.resolve()) or destination.is_symlink():
+            raise SystemExit("Pure destination escapes the game directory")
+        entries.append((member, rel))
+    paths = {str(rel) for _, rel in entries}
+    if not set(required).issubset(paths):
+        raise SystemExit("Expected the original Pure 3.59 ZIP, containing the Pure 3.59 folder")
+    for rel in required[:2]:
+        manifest = configparser.ConfigParser(interpolation=None)
+        manifest.read_string(bundle.read(root_name + "/" + rel).decode("utf-8-sig"))
+        if manifest.get("ABOUT", "VERSION", fallback="").strip() != "3.59":
+            raise SystemExit("Only Pure 3.59 archives are supported")
+    if not re.search(rb"__PURE_version\s*=\s*3\.59(?:\s|$)", bundle.read(root_name + "/" + required[2])):
+        raise SystemExit("Pure lighting script version does not match 3.59")
+    fingerprint = hashlib.sha256(json.dumps([
+        (str(rel), member.file_size, member.CRC) for member, rel in entries
+    ], sort_keys=True).encode()).hexdigest()
+    if mode == "check":
+        print("    Verified local Pure 3.59 archive layout and version")
+        sys.exit(0)
+    if mode != "install":
+        raise SystemExit("Unknown Pure operation")
+    csp_manifest = game / "extension/config/data_manifest.ini"
+    if not (game / "dwrite.dll").is_file() or not csp_manifest.is_file():
+        raise SystemExit("Pure needs Custom Shaders Patch; install CSP first")
+    # 0.2.3-preview211 is the minimum declared by Pure LCS 3.59.
+    csp = ini(csp_manifest)
+    try:
+        build = csp.getint("VERSION", "SHADERS_PATCH_BUILD")
+    except (ValueError, configparser.Error):
+        raise SystemExit("Cannot verify the installed CSP build for Pure")
+    if build < 2974:
+        raise SystemExit("Pure 3.59 needs CSP 0.2.3-preview211 or newer")
+    cache.mkdir(parents=True, exist_ok=True)
+    install_id = hashlib.sha256(str(game.resolve()).encode()).hexdigest()[:16]
+    state_file = cache / "pure" / (install_id + ".json")
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    complete = state.get("fingerprint") == fingerprint and all((game / rel).is_file() for rel in required)
+    backup = cache / "backups" / ("pure-3.59-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    backed_up = set()
+
+    def preserve(path, category, rel):
+        key = str(path)
+        if key in backed_up:
+            return
+        backed_up.add(key)
+        destination = backup / category / rel
+        if path.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, destination)
+        else:
+            backup.mkdir(parents=True, exist_ok=True)
+            with (backup / "new-files.txt").open("a") as record:
+                record.write(str(path) + "\n")
+
+    if not complete:
+        size = sum(member.file_size for member, _ in entries)
+        overwritten = sum((game / rel).stat().st_size for _, rel in entries if (game / rel).is_file())
+        cache_needed = size + overwritten + 256 * 1024**2
+        if cache.stat().st_dev == game.stat().st_dev:
+            cache_needed += size
+        if shutil.disk_usage(cache).free < cache_needed:
+            raise SystemExit("Not enough space to stage and back up Pure in the setup data directory")
+        if shutil.disk_usage(game).free < size + 256 * 1024**2:
+            raise SystemExit("Not enough space to install Pure in the game directory")
+        print("    Checking and staging Pure files (about 5 GB for Highres)...", flush=True)
+        with tempfile.TemporaryDirectory(prefix="pure-stage-", dir=cache) as temporary:
+            stage = Path(temporary)
+            # Validate CRCs for every installed file before changing the game.
+            for member, rel in entries:
+                target = stage / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with bundle.open(member) as source, target.open("wb") as out:
+                    shutil.copyfileobj(source, out, 1024 * 1024)
+            for _, rel in entries:
+                preserve(game / rel, "game", rel)
+            # Atomic replacement per file, with originals and new paths recorded.
+            for _, rel in entries:
+                target = game / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                fd, temporary_file = tempfile.mkstemp(prefix=".pure-", dir=target.parent)
+                os.close(fd)
+                try:
+                    shutil.copyfile(stage / rel, temporary_file)
+                    os.chmod(temporary_file, 0o644)
+                    os.replace(temporary_file, target)
+                finally:
+                    if os.path.exists(temporary_file):
+                        os.unlink(temporary_file)
+        print("    Installed Pure 3.59; original files backed up")
+    else:
+        print("    Pure 3.59 is already installed")
+
+    first_setup = not state.get("configured")
+    def update_ini(path, category, rel, values, force=False):
+        import io
+        settings = ini(path)
+        changed = False
+        for section, pairs in values.items():
+            if not settings.has_section(section):
+                settings.add_section(section)
+            for key, value in pairs.items():
+                if (force or not settings.has_option(section, key)) and settings.get(section, key, fallback=None) != value:
+                    settings.set(section, key, value)
+                    changed = True
+        if changed:
+            preserve(path, category, rel)
+            out = io.StringIO()
+            settings.write(out, space_around_delimiters=False)
+            atomic_text(path, out.getvalue())
+
+    # Apply the SDR preset once; later runs keep the user's adjustments.
+    for rel, values in {
+        "video.ini": {"POST_PROCESS": {"ENABLED": "1", "FILTER": "pure", "DOF": "0", "FXAA": "1"},
+                      "VIDEO": {"ANISOTROPIC": "16"}},
+        "exposure.ini": {"EXPOSURE": {"VALUE": "1"}},
+        "extension/weather_fx.ini": {"BASIC": {"ENABLED": "1", "IMPLEMENTATION": "Pure LCS", "CONTROLLER": "pureCtrl static"}},
+        "extension/dxgi_tweaks.ini": {"HDR": {"ENABLED": "0"}},
+    }.items():
+        update_ini(documents / "cfg" / rel, "cfg", rel, values, force=first_setup)
+    rel = "extension/config-ext/Pure LCS/scriptsettings/pure_ScriptSettings.ini"
+    # Existing Pure app settings are personal; only fill in missing values.
+    update_ini(game / rel, "game", rel, {"PureScriptSettings": {
+        "script_version": "3.0", "photo-realistic": "0.25", "soft-look": "0.25",
+        "exposure-uplift": "0.10", "Activate%20speed-related%20DOF": "false",
+    }})
+    state.update(version="3.59", fingerprint=fingerprint, configured=True, game=str(game.resolve()))
+    if backup.exists():
+        state["last_backup"] = str(backup)
+        print("    Backup: " + str(backup))
+    atomic_text(state_file, json.dumps(state, indent=2) + "\n")
+    print("    Pure LCS + Pure filter configured for natural SDR lighting" if first_setup
+          else "    Existing graphics preferences preserved")
+PY_PURE
+}
+
+if [[ "$PURE_MODE" == auto ]]; then
+  downloads_dir="$(xdg-user-dir DOWNLOAD 2> /dev/null || true)"
+  downloads_dir="${downloads_dir:-$HOME/Downloads}"
+  shopt -s nullglob
+  pure_candidates=("$downloads_dir"/Pure\ 3.59*.zip)
+  shopt -u nullglob
+  if (( ${#pure_candidates[@]} == 1 )); then
+    PURE_ARCHIVE="${pure_candidates[0]}"
+  elif (( ${#pure_candidates[@]} > 1 )); then
+    die "multiple Pure 3.59 archives found; select one with --pure ZIP or use --no-pure"
+  fi
+fi
+if [[ -n "$PURE_ARCHIVE" ]]; then
+  step "Checking your local Pure archive"
+  pure_setup check
+fi
+
+# --------------------------------------------------------------- local HUD --
+
+# Only install the user's original archive; do not redistribute CMRT assets.
+hud_setup() { # check | install
+  python3 - "$1" "$HUD_ARCHIVE" "$AC_COMMON" "$AC_DOCS" "$CACHE_DIR" <<'PY_HUD'
+import configparser
+from datetime import datetime
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import zipfile
+
+mode, archive, game, documents, cache = sys.argv[1:]
+game, documents, cache = map(Path, (game, documents, cache))
+editions = {"Essential": "1.0.13", "Complete": "2.1.3"}
+components = (
+    "manifest.ini", "settings/first.lua",
+    "common/settings.lua", "common/players.lua", "radar/first.lua",
+    "gearbox/first.lua", "leaderboard/first.lua", "tires/first.lua",
+    "map/first.lua", "sectors/first.lua", "deltabar/first.lua",
+    "auto_resize.ini", "manual_resize.ini", "CHANGELOG.txt",
+)
+
+def ini(path):
+    c = configparser.ConfigParser(interpolation=None, strict=False)
+    c.optionxform = str
+    if path.exists():
+        c.read(path, encoding="utf-8-sig")
+    return c
+
+def safe_members(bundle):
+    seen = set()
+    for member in bundle.infolist():
+        name = member.filename
+        p = PurePosixPath(name)
+        if (not p.parts or p.is_absolute() or ".." in p.parts or "\\" in name
+                or any(":" in part for part in p.parts)
+                or stat.S_ISLNK(member.external_attr >> 16) or member.flag_bits & 1):
+            raise SystemExit("HUD archive contains an unsafe or encrypted entry")
+        if member.is_dir():
+            continue
+        key = str(p).casefold()
+        if key in seen:
+            raise SystemExit("HUD archive contains duplicate paths")
+        seen.add(key)
+        yield member
+
+payload = {}
+with zipfile.ZipFile(archive) as bundle:
+    members = list(safe_members(bundle))
+    manifests = [(m.filename, edition) for m in members for edition in editions
+                 if m.filename.endswith(f"apps/lua/CMRT-{edition}-HUD/manifest.ini")]
+    if len(manifests) != 1:
+        raise SystemExit("Expected one original CMRT Essential or Complete HUD ZIP")
+    manifest_path, edition = manifests[0]
+    app_name = f"CMRT-{edition}-HUD"
+    title = f"CMRT {edition} HUD"
+    app = f"apps/lua/{app_name}/"
+    version = editions[edition]
+    other_edition = "Essential" if edition == "Complete" else "Complete"
+    other_app = f"apps/lua/CMRT-{other_edition}-HUD"
+    required = {app + p for p in (*components, app_name + ".lua")}
+    if edition == "Complete":
+        required.update(app + p for p in ("damagepanel/first.lua", "mfd/first.lua"))
+    prefix = manifest_path[:-len(app + "manifest.ini")]
+    for member in members:
+        if member.filename.startswith(prefix + app):
+            rel = member.filename[len(prefix):]
+            payload[rel] = bundle.read(member)  # CRC verification before any writes
+    if not required.issubset(payload):
+        raise SystemExit(title + " archive is missing required components")
+    manifest = configparser.ConfigParser(interpolation=None, strict=False)
+    manifest.read_string(payload[app + "manifest.ini"].decode("utf-8-sig"))
+    if (manifest.get("ABOUT", "VERSION", fallback="").strip() != version
+            or manifest.get("ABOUT", "NAME", fallback="").strip() != title):
+        raise SystemExit("Supported HUD versions: Essential 1.0.13 and Complete 2.1.3")
+    # Include the author's matching flags and fuel indicator, preserving the
+    # real originals locally instead of using the archive's stock backups.
+    for member in members:
+        if PurePosixPath(member.filename).name in (
+                "CMRT_flag_and_fuel_replacement.zip",
+                "CMRT_flag_fuel_and_starting_lights_replacement.zip"):
+            with zipfile.ZipFile(io.BytesIO(bundle.read(member))) as graphics:
+                for graphic in safe_members(graphics):
+                    rel = graphic.filename
+                    if ((rel.startswith(("content/gui/flags/", "content/gui/fuelIndicator/"))
+                         and rel.endswith(".png") and not rel.endswith("_backup.png"))
+                            or (edition == "Complete" and rel == "content/texture/off.png")):
+                        if rel in payload:
+                            raise SystemExit("HUD archive contains duplicate graphics")
+                        payload[rel] = graphics.read(graphic)
+
+for rel in payload:
+    target = game / rel
+    if target.is_symlink() or not target.resolve().is_relative_to(game.resolve()):
+        raise SystemExit("HUD destination escapes the game directory")
+other_path = game / other_app
+if other_path.is_symlink() or not other_path.resolve().is_relative_to(game.resolve()):
+    raise SystemExit("Other HUD edition escapes the game directory")
+if mode == "check":
+    print(f"    Verified local {title} {version} archive and file integrity")
+    sys.exit(0)
+if mode != "install":
+    raise SystemExit("Unknown HUD operation")
+csp = ini(game / "extension/config/data_manifest.ini")
+csp_version = re.match(r"(\d+)\.(\d+)\.(\d+)", csp.get("VERSION", "SHADERS_PATCH", fallback=""))
+if not (game / "dwrite.dll").is_file() or not csp_version or tuple(map(int, csp_version.groups())) < (0, 2, 3):
+    raise SystemExit("CMRT HUD needs Custom Shaders Patch 0.2.3 or newer")
+
+fingerprint = hashlib.sha256(Path(archive).read_bytes()).hexdigest()
+install_id = hashlib.sha256(str(game.resolve()).encode()).hexdigest()[:16]
+state_file = cache / "hud" / (install_id + ".json")
+state = json.loads(state_file.read_text()) if state_file.exists() else {}
+backup = cache / "backups" / (f"cmrt-{edition.lower()}-{version}-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+backed_up = set()
+
+def write(path, data, category, rel):
+    if path.is_file() and path.read_bytes() == data:
+        return
+    if str(path) not in backed_up:
+        backed_up.add(str(path))
+        if path.exists():
+            dest = backup / category / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest)
+        else:
+            backup.mkdir(parents=True, exist_ok=True)
+            with (backup / "new-files.txt").open("a") as f:
+                f.write(str(path) + "\n")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".cmrt-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(temp, 0o644)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+video = ini(documents / "cfg/video.ini")
+width = max(800, video.getint("VIDEO", "WIDTH", fallback=1920))
+height = max(600, video.getint("VIDEO", "HEIGHT", fallback=1080))
+gui = ini(documents / "cfg/extension/gui.ini")
+ui_scale = max(0.5, gui.getfloat("NEW_UI", "UI_SCALE", fallback=1))
+app_scale = round(min(2, max(0.5, height / 1080 / ui_scale)), 3)
+physical_scale = app_scale * ui_scale
+payload_revision = 2 if edition == "Complete" else 1
+installed = (state.get("fingerprint") == fingerprint
+             and state.get("payload_revision", 1) == payload_revision
+             and all((game / p).is_file() for p in payload))
+if not installed:
+    # Change defaults in the locally supplied file. Saved preferences in CSP's
+    # storage still take precedence; no third-party source is bundled here.
+    rel = app + "settings/first.lua"
+    settings = payload[rel].decode("utf-8-sig")
+    scale_keys = ["gearbox", "sectors", "leaderboard", "tyres", "map", "deltabar", "pedals", "radar"]
+    if edition == "Complete":
+        scale_keys += ["damage_panel", "mfd"]
+    for key in scale_keys:
+        settings, count = re.subn(r"(\b" + key + r"_scale\s*=\s*)1(?=\s*,)",
+                                  lambda m: m[1] + str(app_scale), settings, count=1)
+        if count != 1:
+            raise SystemExit("Unsupported CMRT scale settings; game files were not changed")
+        if edition == "Complete":
+            # Complete has both legacy migration defaults and current defaults.
+            settings, count = re.subn(
+                r'(\b' + key + r'_scale\s*=\s*make_setting_storage\("[^"]+",\s*)1(?=\))',
+                lambda m: m[1] + str(app_scale), settings, count=1)
+            if count != 1:
+                raise SystemExit("Unsupported Complete scale settings; game files were not changed")
+    if edition == "Complete":
+        # First launch must respect the layout below. The app still saves it as
+        # a custom layout, and its Reset/Default Layout controls keep working.
+        settings, count = re.subn(r'(ac\.storage\("First_Time_Opening_Complete",\s*)false(?=\))',
+                                 r'\g<1>true', settings, count=1)
+        if count != 1:
+            raise SystemExit("Unsupported Complete layout settings; game files were not changed")
+    payload[rel] = settings.encode()
+    if edition == "Complete":
+        # Give a fresh MFD useful information even in cars without ABS, and
+        # populate its drawing row immediately on the first launch.
+        rel = app + "mfd/first.lua"
+        mfd, count = re.subn(
+            r'(MFD_PRESETS\[0\]\.mfd_row1\[1\]\s*=\s*)MFD_Type\.ABS',
+            r'\g<1>MFD_Type.BRAKE_BIAS\n'
+            '            MFD_PRESETS[0].mfd_row1[2] = MFD_Type.LIGHTS\n'
+            '            MFD_Row1 = table.clone(MFD_PRESETS[0].mfd_row1, true)',
+            payload[rel].decode("utf-8-sig"), count=1)
+        if count != 1:
+            raise SystemExit("Unsupported Complete MFD defaults; game files were not changed")
+        payload[rel] = mfd.encode()
+
+# Validate and prepare config before moving either edition or writing game files.
+pending_cfg = {}
+
+def save_cfg(rel, c):
+    out = io.StringIO()
+    c.write(out, space_around_delimiters=False)
+    pending_cfg[rel] = out.getvalue().encode()
+
+def set_values(c, section, values):
+    if not c.has_section(section):
+        c.add_section(section)
+    for k, v in values.items():
+        c.set(section, k, str(v))
+
+acos_path = documents / "cfg/acos.ini"
+acos = ini(acos_path)
+same_edition = state.get("edition", "Essential") == edition
+visibility = state.setdefault("edition_visibility", {})
+restored_visibility = visibility.get(edition, {}) if not same_edition else {}
+for section, visible in restored_visibility.items():
+    if acos.has_section(section):
+        set_values(acos, section, {"VISIBLE": visible})
+        save_cfg("acos.ini", acos)
+if not same_edition or not state.get("configured") or not acos_path.exists():
+    # AC's selected desktop is one-based, while its form sections are zero-based.
+    selected = min(4, max(1, acos.getint("HEADER", "DESKTOP_SELECTED", fallback=1)))
+    desk = selected - 1
+    cmrt_prefix = f"DESK_{desk}_FORM_IMGUI_LUA_{title}_WINDOW_"
+    existing_layout = any(s.startswith(cmrt_prefix) and (s in restored_visibility or acos.get(s, "VISIBLE", fallback="0") == "1")
+                          for s in acos.sections())
+    if not existing_layout:
+        s = physical_scale
+        margin = 40 * s
+        positions = {
+            0: (width - 415*s, height - 175*s),       # gear, RPM, speed, fuel
+            1: (width - 395*s, 65*s),                # lap and sector timing
+            2: (margin, 65*s),                       # position and nearby drivers
+            3: (margin, height - 260*s),             # tyre information + pedal bars
+            4: (margin, height * 0.37),              # circuit map below leaderboard
+            7: ((width - 303*s)/2, height - 260*s),   # low, centered radar near the bottom edge
+            9: ((width - 600*s)/2, height * 0.20),    # delta below the mirror
+        }
+        sizes = {0: (369, 129), 1: (351, 208), 2: (427, 298), 3: (481, 249),
+                 4: (357, 372), 7: (303, 318), 9: (600, 158)}
+        if edition == "Complete":
+            # Complete inserts Damage before Pedals, shifting Deltabar to 10.
+            positions[10] = positions.pop(9)
+            sizes[10] = sizes.pop(9)
+            positions[8] = (width - 180*s, height - 370*s)
+            sizes[8] = (140, 140)
+            positions[12] = ((width - 380*s)/2, height - 370*s)
+            sizes[12] = (380, 100)
+        imgui = ini(documents / "cfg/extension/state/imgui_settings.ini")
+        for index in range(13 if edition == "Complete" else 11):
+            x, y = positions.get(index, (margin, margin))
+            set_values(acos, cmrt_prefix + str(index), {
+                "POSX": round(max(0, x)), "POSY": round(max(0, y)),
+                "VISIBLE": int(index in positions), "BLOCKED": 0, "SCALE": 1,
+            })
+            if index in sizes:
+                w, h = sizes[index]
+                value = ",".join(str(round(v)) for v in (max(0, x), max(0, y), w*s, h*s))
+                set_values(imgui, f"IMGUI_APP_POS_SIZE_{desk}", {
+                    f"IMGUI_LUA_{title}_WINDOW_{index}": value,
+                })
+        for name in ("AC_ESSENTIALS", "LEADERBOARD_APP", "RACE_POSITION", "TYRES_APP", "KSMAP", "LAP_TIME", "FORM_GEAR", "PEDALS"):
+            set_values(acos, f"DESK_{desk}_FORM_{name}", {"VISIBLE": 0})
+        set_values(acos, "HEADER", {"VERSION": 2, "DESKTOP_SELECTED": selected})
+        save_cfg("acos.ini", acos)
+        save_cfg("extension/state/imgui_settings.ini", imgui)
+        # Discard CMRT's cached window sizes so its auto-resizer does not shift
+        # the new positions using dimensions from an earlier layout.
+        storage_rel = f"extension/state/lua/app/{app_name}.ini"
+        storage = ini(documents / "cfg" / storage_rel)
+        if storage.remove_section("VEC2"):
+            save_cfg(storage_rel, storage)
+        gameplay = ini(documents / "cfg/gameplay.ini")
+        set_values(gameplay, "OVERLAY_LEADERBOARD", {"ACTIVE": 0})
+        set_values(gameplay, "VIRTUAL_MIRROR", {"ACTIVE": 1})
+        if edition == "Complete":
+            state.setdefault("stock_damage_display", gameplay.get("DAMAGE_DISPLAYER", "IS_ACTIVE", fallback=None))
+            set_values(gameplay, "DAMAGE_DISPLAYER", {"IS_ACTIVE": 0})
+        save_cfg("gameplay.ini", gameplay)
+        print(f"    Arranged {len(positions)} HUD apps for {width}x{height}")
+    else:
+        print("    Existing CMRT layout preserved")
+if edition == "Complete" and restored_visibility:
+    gameplay = ini(documents / "cfg/gameplay.ini")
+    state.setdefault("stock_damage_display", gameplay.get("DAMAGE_DISPLAYER", "IS_ACTIVE", fallback=None))
+    set_values(gameplay, "DAMAGE_DISPLAYER", {"IS_ACTIVE": 0})
+    save_cfg("gameplay.ini", gameplay)
+if edition == "Complete" and same_edition and state.get("configured") and state.get("payload_revision", 1) < 2:
+    # Upgrade our initial MFD placement only if it is still at our old default.
+    # The user's radar position and any moved MFD are kept.
+    selected = min(4, max(1, acos.getint("HEADER", "DESKTOP_SELECTED", fallback=1)))
+    desk = selected - 1
+    key = f"IMGUI_LUA_{title}_WINDOW_12"
+    section = f"DESK_{desk}_FORM_{key}"
+    imgui = ini(documents / "cfg/extension/state/imgui_settings.ini")
+    coords = imgui.get(f"IMGUI_APP_POS_SIZE_{desk}", key, fallback="").split(",")
+    if len(coords) == 4:
+        x, y, w, h = map(float, coords)
+        s = physical_scale
+        if abs(x - (width - 380*s)/2) < 2 and abs(y - (height - 150*s)) < 2:
+            x, y = round((width - w)/2), round(height - 370*s)
+            set_values(acos, section, {"POSX": x, "POSY": y})
+            set_values(imgui, f"IMGUI_APP_POS_SIZE_{desk}", {key: f"{x},{y},{w:g},{h:g}"})
+            save_cfg("acos.ini", acos)
+            save_cfg("extension/state/imgui_settings.ini", imgui)
+# Hide the removed edition on every desktop, retaining its saved coordinates so
+# an explicit switch back can recover the user's old layout.
+removed_prefix = f"_FORM_IMGUI_LUA_CMRT {other_edition} HUD_WINDOW_"
+if not same_edition or other_path.exists():
+    previous_visibility = {s: acos.get(s, "VISIBLE", fallback="0")
+                           for s in acos.sections() if removed_prefix in s}
+    if previous_visibility:
+        visibility[other_edition] = previous_visibility
+for section in acos.sections():
+    if removed_prefix in section and acos.get(section, "VISIBLE", fallback="0") != "0":
+        set_values(acos, section, {"VISIBLE": 0})
+        save_cfg("acos.ini", acos)
+
+# A return to Essential also restores the stock starting lights and damage
+# display that this installer replaced for Complete. Keep later user edits.
+restore_light = None
+light_rel = "content/texture/off.png"
+light_path = game / light_rel
+light_state = state.get("complete_starting_lights")
+if edition == "Essential" and light_state:
+    if light_path.is_file() and hashlib.sha256(light_path.read_bytes()).hexdigest() == light_state["installed_sha256"]:
+        original = light_state.get("original")
+        if original and Path(original).is_file():
+            restore_light = Path(original).read_bytes()
+        else:
+            raise SystemExit("No original starting lights to restore; restore them with Steam before switching to Essential")
+    state.pop("complete_starting_lights", None)
+if edition == "Essential" and "stock_damage_display" in state:
+    gameplay = ini(documents / "cfg/gameplay.ini")
+    if "gameplay.ini" in pending_cfg:
+        gameplay.read_string(pending_cfg["gameplay.ini"].decode())
+    previous = state.pop("stock_damage_display")
+    if gameplay.get("DAMAGE_DISPLAYER", "IS_ACTIVE", fallback=None) == "0":
+        if previous is None:
+            gameplay.remove_option("DAMAGE_DISPLAYER", "IS_ACTIVE")
+        else:
+            set_values(gameplay, "DAMAGE_DISPLAYER", {"IS_ACTIVE": previous})
+        save_cfg("gameplay.ini", gameplay)
+
+if other_path.exists():
+    retired = backup / "game" / other_app
+    retired.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(other_path), str(retired))
+    print(f"    Backed up and removed {other_edition} HUD to avoid duplicate apps")
+if not installed:
+    if edition == "Complete" and light_rel in payload and not light_state:
+        state["complete_starting_lights"] = {
+            "original": str(backup / "game" / light_rel) if light_path.is_file() else None,
+            "installed_sha256": hashlib.sha256(payload[light_rel]).hexdigest(),
+        }
+        # Remember even identical original files for a later edition switch.
+        if light_path.is_file():
+            dest = backup / "game" / light_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(light_path, dest)
+    for rel, data in payload.items():
+        write(game / rel, data, "game", rel)
+    print(f"    Installed {title} {version} with matching graphics")
+else:
+    print(f"    {title} {version} is already installed")
+if restore_light is not None:
+    write(light_path, restore_light, "game", light_rel)
+for rel, data in pending_cfg.items():
+    write(documents / "cfg" / rel, data, "cfg", rel)
+if edition == "Essential":
+    # Essential uses this directory to detect first launch; prevent its initial
+    # automatic placement from replacing the positions written above.
+    (documents / app_name).mkdir(parents=True, exist_ok=True)
+state.update(edition=edition, version=version, payload_revision=payload_revision,
+             fingerprint=fingerprint, configured=True, game=str(game.resolve()))
+if backup.exists():
+    state["last_backup"] = str(backup)
+    print("    Backup: " + str(backup))
+state_file.parent.mkdir(parents=True, exist_ok=True)
+fd, temp = tempfile.mkstemp(prefix=".cmrt-state-", dir=state_file.parent)
+try:
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, indent=2)
+        f.write("\n")
+    os.replace(temp, state_file)
+finally:
+    if os.path.exists(temp):
+        os.unlink(temp)
+PY_HUD
+}
+
+# A paid download takes precedence over an old free download. Multiple copies
+# of the selected edition still require an explicit path, never a guessed version.
+detect_hud_archive() { # downloads directory
+  local downloads_dir="$1" candidate
+  local -a hud_candidates=() complete_candidates=()
+  while IFS= read -r -d '' candidate; do
+    case "${candidate,,}" in
+      */cmrt_complete_hud*.zip) complete_candidates+=("$candidate") ;;
+      */cmrt_essential_hud*.zip) hud_candidates+=("$candidate") ;;
+    esac
+  done < <(find "$downloads_dir" -maxdepth 1 -type f -print0 2> /dev/null)
+  if (( ${#complete_candidates[@]} > 0 )); then
+    hud_candidates=("${complete_candidates[@]}")
+  elif [[ -d "$AC_COMMON/apps/lua/CMRT-Complete-HUD" ]]; then
+    info "Keeping installed Complete HUD; use --hud ZIP to switch to Essential."
+    return
+  fi
+  if (( ${#hud_candidates[@]} == 1 )); then
+    HUD_ARCHIVE="${hud_candidates[0]}"
+  elif (( ${#hud_candidates[@]} > 1 )); then
+    die "multiple CMRT HUD archives found for this edition; select one with --hud ZIP or use --no-hud"
+  fi
+}
+
+if [[ "$HUD_MODE" == auto ]]; then
+  downloads_dir="$(xdg-user-dir DOWNLOAD 2> /dev/null || true)"
+  detect_hud_archive "${downloads_dir:-$HOME/Downloads}"
+fi
+if [[ -n "$HUD_ARCHIVE" ]]; then
+  step "Checking your local HUD archive"
+  hud_setup check
+fi
+
+
+# --------------------------------------------------------- local TheTenths --
+
+coach_setup() { # check | install
+  python3 - "$1" "$COACH_EXE" "$PFX" "$CACHE_DIR" "$STEAM_DIR" "$COACH_MODE" <<'PY_COACH'
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+
+mode, source, prefix, cache, steam, selection = sys.argv[1:]
+source, prefix, cache = Path(source), Path(prefix), Path(cache)
+# Identity of the locally tested Windows 1.10.98 build, not a publisher signature.
+expected = "9eca51428b1a1d06edbe868f663b763991957c68128af3ee5caee1d187f4b1b7"
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+if not shutil.which("protontricks"):
+    raise SystemExit("TheTenths needs native protontricks (not Flatpak).")
+if digest(source) != expected:
+    raise SystemExit("This TheTenths download differs from the tested 1.10.98 build. Use --no-coach until this build has been validated.")
+app = prefix / "drive_c/users/steamuser/AppData/Local/Programs/TheTenths"
+target = app / "thetenths-client.exe"
+for path in (app, target):
+    if path.is_symlink() or not path.resolve().is_relative_to(prefix.resolve()):
+        raise SystemExit("TheTenths destination escapes the Proton prefix")
+if mode == "check":
+    print("    TheTenths client matches the tested 1.10.98 download.")
+    raise SystemExit(0)
+
+same = target.is_file() and digest(target) == expected
+keep_existing = target.exists() and not same and selection != "explicit"
+if not same and not keep_existing:
+    if subprocess.run(["pgrep", "-x", "thetenths-clien"], stdout=subprocess.DEVNULL).returncode == 0:
+        raise SystemExit("Close TheTenths before replacing its executable.")
+    if target.exists():
+        backup = cache / "backups" / ("thetenths-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        backup.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, backup / target.name)
+        print(f"    Previous TheTenths executable backed up in {backup}")
+    app.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=app, prefix=".setup-", delete=False) as f:
+        temp = Path(f.name)
+    try:
+        shutil.copyfile(source, temp)
+        if digest(temp) != expected:
+            raise SystemExit("TheTenths copy did not match the checked download")
+        temp.chmod(0o755)
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+launcher = Path.home() / ".local/bin/thetenths"
+launcher.parent.mkdir(parents=True, exist_ok=True)
+launcher.write_text('''#!/usr/bin/env python3
+import os
+import shlex
+import subprocess
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit("Usage: thetenths")
+env = os.environ.copy()
+env["STEAM_DIR"] = ''' + repr(steam) + '''
+env["WINEDEBUG"] = "-all"
+command = ["wine", r"C:\\users\\steamuser\\AppData\\Local\\Programs\\TheTenths\\thetenths-client.exe"]
+# Use the game's Wine server for named shared-memory telemetry. Do not log auth.
+result = subprocess.run(["protontricks", "-c", shlex.join(command), "244210"],
+                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+raise SystemExit(result.returncode)
+''')
+launcher.chmod(0o755)
+def desktop_quote(value):
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%") + '"'
+desktop = Path.home() / ".local/share/applications/thetenths.desktop"
+desktop.parent.mkdir(parents=True, exist_ok=True)
+desktop.write_text("\n".join([
+    "[Desktop Entry]", "Type=Application", "Name=TheTenths Coach",
+    "Comment=Voice coaching and telemetry for Assetto Corsa",
+    "Exec=" + desktop_quote(launcher), "Icon=applications-games",
+    "Terminal=false", "Categories=Game;", ""]))
+if shutil.which("update-desktop-database"):
+    subprocess.run(["update-desktop-database", str(desktop.parent)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print("    Keeping a different installed TheTenths build; --coach EXE explicitly replaces it." if keep_existing else
+      "    TheTenths 1.10.98 installed. Open TheTenths Coach, link your account, then start AC.")
+print("    Existing TheTenths account and preferences are preserved.")
+PY_COACH
+}
+
+if [[ "$COACH_MODE" == auto ]]; then
+  downloads_dir="$(xdg-user-dir DOWNLOAD 2> /dev/null || true)"
+  mapfile -d '' coach_candidates < <(find "${downloads_dir:-$HOME/Downloads}" -maxdepth 1 -type f -iname 'thetenths-client*.exe' -print0 2> /dev/null)
+  if (( ${#coach_candidates[@]} == 1 )); then
+    COACH_EXE="${coach_candidates[0]}"
+  elif (( ${#coach_candidates[@]} > 1 )); then
+    die "multiple TheTenths downloads found; select one with --coach EXE or use --no-coach"
+  fi
+fi
+if [[ -n "$COACH_EXE" ]]; then
+  step "Checking your local TheTenths client"
+  coach_setup check
+fi
+
+# --------------------------------------------------------------- local LFM --
+
+lfm_setup() { # check | install
+  python3 - "$1" "$LFM_INSTALLER" "$AC_COMMON" "$PFX" "$CACHE_DIR" "$STEAM_DIR" <<'PY_LFM'
+from datetime import datetime
+from pathlib import Path, PureWindowsPath
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+mode, archive, game, prefix, cache, steam = sys.argv[1:]
+game, prefix, cache = map(Path, (game, prefix, cache))
+if not shutil.which("7z") or not shutil.which("protontricks"):
+    raise SystemExit("LFM installation needs 7z and native protontricks (not Flatpak).")
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True).stdout
+
+def package(asar):
+    with asar.open("rb") as f:
+        _, header_size, _, json_size = struct.unpack("<4I", f.read(16))
+        if not 0 < json_size < header_size < 32 * 1024 * 1024:
+            raise ValueError("invalid ASAR header")
+        header = json.loads(f.read(json_size))
+        entry = header["files"]["package.json"]
+        if not 0 < entry["size"] < 1024 * 1024 or int(entry["offset"]) < 0:
+            raise ValueError("invalid package metadata")
+        f.seek(8 + header_size + int(entry["offset"]))
+        return json.loads(f.read(entry["size"]))
+
+def safe_listing(listing):
+    entries = listing.split("----------\n", 1)[1].strip().split("\n\n")
+    names, total = set(), 0
+    for block in entries:
+        fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+        name = fields.get("Path", "")
+        path = PureWindowsPath(name)
+        if (not name or path.is_absolute() or path.drive or path.root or ".." in path.parts
+                or ":" in name or any(c in name for c in "\r\n\x00")
+                or fields.get("Symbolic Link") or fields.get("Hard Link")
+                or "l" in fields.get("Attributes", "")):
+            raise ValueError("unsafe LFM archive member")
+        key = str(path).casefold()
+        if key in names:
+            raise ValueError("duplicate LFM archive member")
+        names.add(key)
+        total += int(fields.get("Size", "0"))
+    if total > 1024**3 or len(names) > 20000:
+        raise ValueError("unexpected LFM payload size")
+
+app = prefix / "drive_c/users/steamuser/AppData/Local/Programs/LFM App"
+config = prefix / "drive_c/users/steamuser/AppData/Roaming/lfm-hub/config.json"
+backup = cache / "backups" / ("lfm-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+for dest in (app, config):
+    if dest.is_symlink() or not dest.resolve().is_relative_to(prefix.resolve()):
+        raise SystemExit("LFM destination escapes the Proton prefix")
+try:
+    settings = json.loads(config.read_text()) if config.exists() else {}
+    if not isinstance(settings, dict):
+        raise ValueError("expected an object")
+except (ValueError, OSError):
+    raise SystemExit("LFM settings could not be read; existing files were not modified.")
+
+cache.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(prefix="lfm-", dir=cache) as scratch:
+    scratch = Path(scratch)
+    payload = scratch / "app-64.7z"
+    with payload.open("wb") as f:
+        subprocess.run(["7z", "x", "-so", archive, "$PLUGINSDIR/app-64.7z"],
+                       stdout=f, stderr=subprocess.PIPE, check=True)
+    if not payload.stat().st_size:
+        raise SystemExit("This is not a supported LFM App installer.")
+    safe_listing(run("7z", "l", "-slt", str(payload)).decode().replace("\r\n", "\n"))
+    run("7z", "t", str(payload))
+    stage = scratch / "app"
+    run("7z", "x", "-y", "-o" + str(stage), str(payload))
+    for rel in ("LFM App.exe", "resources/app.asar", "resources/assets/icon.png"):
+        if not (stage / rel).is_file():
+            raise SystemExit("LFM payload is missing " + rel)
+    meta = package(stage / "resources/app.asar")
+    if meta.get("name") != "lfm-hub" or meta.get("version") != "1.1.13":
+        raise SystemExit("Supported LFM installer: version 1.1.13. Other versions need validation first.")
+    newer_installed = False
+    if (app / "resources/app.asar").is_file():
+        try:
+            installed = package(app / "resources/app.asar")
+            version = installed.get("version", "")
+            newer_installed = (installed.get("name") == "lfm-hub"
+                               and re.fullmatch(r"\d+\.\d+\.\d+", version) is not None
+                               and tuple(map(int, version.split("."))) > (1, 1, 13))
+        except (ValueError, OSError, KeyError, TypeError, struct.error):
+            pass  # An incomplete installation can be repaired below.
+    if mode == "check":
+        print("    LFM App 1.1.13 payload and file integrity verified.")
+        raise SystemExit(0)
+
+    def digest(path):
+        with path.open("rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+
+    # Compare all files, so a partial installation is repaired, and an identical
+    # running copy is left alone. Never patch the vendor's application code.
+    identical = newer_installed or (app.is_dir() and all(
+        (app / p.relative_to(stage)).is_file()
+        and digest(p) == digest(app / p.relative_to(stage))
+        for p in stage.rglob("*") if p.is_file()))
+    if not identical:
+        if subprocess.run(["pgrep", "-f", r"^[A-Za-z]:\\.*\\LFM App\\LFM App\.exe"],
+                          stdout=subprocess.DEVNULL).returncode == 0:
+            raise SystemExit("Close LFM App before installing or repairing its files.")
+        if app.exists():
+            backup.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(app), backup / "app")
+        app.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copytree(stage, app)
+        except Exception:
+            shutil.rmtree(app, ignore_errors=True)
+            if (backup / "app").exists():
+                shutil.move(str(backup / "app"), app)
+            raise
+
+    win_game = "Z:" + str(game.resolve()).replace("/", "\\")
+    if settings.get("acSteamPath") != win_game or settings.get("acSteamPathLocked") is not True:
+        if config.exists():
+            backup.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(config, backup / "config.json")
+            (backup / "config.json").chmod(0o600)
+        settings.update(acSteamPath=win_game, acSteamPathLocked=True)
+        config.parent.mkdir(parents=True, exist_ok=True)
+        temp = config.with_suffix(".setup-new")
+        temp.write_text(json.dumps(settings, indent=2) + "\n")
+        temp.chmod(0o600)
+        temp.replace(config)
+
+    launcher = Path.home() / ".local/bin/lfm-app"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    # argv is shell-quoted for protontricks, including browser callback URLs.
+    launcher.write_text('''#!/usr/bin/env python3
+import os
+import shlex
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+args = sys.argv[1:]
+if len(args) > 1 or (args and urlsplit(args[0]).scheme not in ("liverytool", "lfmhub")):
+    raise SystemExit("LFM accepts only a liverytool:// or lfmhub:// link.")
+env = os.environ.copy()
+env["STEAM_DIR"] = ''' + repr(steam) + '''
+env["WINEDEBUG"] = "-all"
+command = ["wine", r"C:\\users\\steamuser\\AppData\\Local\\Programs\\LFM App\\LFM App.exe",
+           "--no-sandbox", "--disable-gpu", *args]
+# LFM prints authentication callbacks. Do not retain those in launcher logs.
+result = subprocess.run(["protontricks", "-c", shlex.join(command), "244210"],
+                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+raise SystemExit(result.returncode)
+''')
+    launcher.chmod(0o755)
+
+    def desktop_quote(value):
+        return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$").replace("%", "%%") + '"'
+
+    desktop = Path.home() / ".local/share/applications/lfm-app.desktop"
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    desktop.write_text("\n".join([
+        "[Desktop Entry]", "Type=Application", "Name=LFM App",
+        "Comment=Low Fuel Motorsport for Assetto Corsa",
+        "Exec=" + desktop_quote(launcher) + " %u",
+        "Icon=" + str(app / "resources/assets/icon.png"),
+        "Terminal=false", "Categories=Game;",
+        "MimeType=x-scheme-handler/liverytool;x-scheme-handler/lfmhub;", ""]))
+    if shutil.which("xdg-mime"):
+        for scheme in ("liverytool", "lfmhub"):
+            run("xdg-mime", "default", desktop.name, "x-scheme-handler/" + scheme)
+    if shutil.which("update-desktop-database"):
+        run("update-desktop-database", str(desktop.parent))
+    print("    Keeping the newer installed LFM App." if newer_installed else
+          "    LFM App 1.1.13 installed. Launch LFM App and log in with Steam.")
+    print("    AC path configured; browser login links return to LFM App.")
+    if backup.exists():
+        print(f"    Previous LFM files/settings backed up in {backup}")
+PY_LFM
+}
+
+if [[ "$LFM_MODE" == auto ]]; then
+  downloads_dir="$(xdg-user-dir DOWNLOAD 2> /dev/null || true)"
+  mapfile -d '' lfm_candidates < <(find "${downloads_dir:-$HOME/Downloads}" -maxdepth 1 -type f -iname 'LFM App Setup *.exe' -print0 2> /dev/null)
+  if (( ${#lfm_candidates[@]} == 1 )); then
+    LFM_INSTALLER="${lfm_candidates[0]}"
+  elif (( ${#lfm_candidates[@]} > 1 )); then
+    die "multiple LFM installers found; select one with --lfm EXE or use --no-lfm"
+  fi
+fi
+if [[ -n "$LFM_INSTALLER" ]]; then
+  step "Checking your local LFM installer"
+  lfm_setup check
+fi
+
+# ------------------------------------------------------------ plugin cache --
+
+# Content Manager only hands out its plugins to itself, so whatever it has
+# downloaded is kept here and put back into new prefixes.
+has_plugins() { # directory
+  compgen -G "$1/*/Manifest.json" > /dev/null
+}
+
+save_plugins() {
+  local dir
+  has_plugins "$CM_DATA/Plugins" || return 0
+  mkdir -p "$PLUGIN_CACHE"
+  for dir in "$CM_DATA/Plugins"/*/; do
+    [[ -f "$dir/Manifest.json" ]] || continue
+    rm -rf "${PLUGIN_CACHE:?}/$(basename "$dir")"
+    cp -a "$dir" "$PLUGIN_CACHE/"
+  done
+}
+
+restore_plugins() {
+  local dir name
+  has_plugins "$PLUGIN_CACHE" || return 0
+  mkdir -p "$CM_DATA/Plugins"
+  for dir in "$PLUGIN_CACHE"/*/; do
+    name="$(basename "$dir")"
+    [[ -e "$CM_DATA/Plugins/$name" ]] || cp -a "$dir" "$CM_DATA/Plugins/"
+  done
+}
+
+save_plugins
+
+# ---------------------------------------------------------------- ProtonGE --
+
+# Prints the Steam name of the installed compatibility tool built from release
+# $1 (a GE-Proton tag), if there is one.
+installed_tool() {
+  local dir name
+  for dir in "$COMPAT_TOOLS_DIR"/*/; do
+    [[ -f "$dir/compatibilitytool.vdf" && -f "$dir/proton" ]] || continue
+    name="$(grep -A2 '"compat_tools"' "$dir/compatibilitytool.vdf" | tail -n1 | grep -oP '"\K[^"]+' | head -n1)"
+    if [[ "$name" == "$1" || "$name" == "$1-x86_64" ]]; then
+      echo "$name"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Looks up a GE-Proton release: prints "tag tarball-url checksum-url".
+proton_release() { # tag | latest
+  local api="https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases"
+  if [[ "$1" == "latest" ]]; then api="$api/latest"; else api="$api/tags/$1"; fi
+  curl -fsSL "$api" | python3 -c '
+import json, re, sys
+release = json.load(sys.stdin)
+tag = release["tag_name"]
+assets = {a["name"]: a["browser_download_url"] for a in release["assets"]}
+for suffix in ("-x86_64", ""):
+    tarball, checksum = tag + suffix + ".tar.gz", tag + suffix + ".sha512sum"
+    if tarball in assets and checksum in assets:
+        print(tag, assets[tarball], assets[checksum])
+        break
+' 2> /dev/null || true
+}
+
+install_proton() { # tag tarball-url checksum-url
+  local tarball="${2##*/}" checksum="${3##*/}"
+  step "Installing $1"
+  stop_steam
+  download "$2" "$TMP/$tarball"
+  download "$3" "$TMP/$checksum"
+  (cd "$TMP" && sha512sum --quiet -c "$checksum") || die "$1 download is corrupt"
+  mkdir -p "$COMPAT_TOOLS_DIR"
+  tar -xzf "$TMP/$tarball" -C "$COMPAT_TOOLS_DIR"
+  rm -f "$TMP/$tarball"
+}
+
+# Reads or sets the compatibility tool Steam uses for the game, in config.vdf.
+compat_tool() { # get | set
+  python3 - "$1" "$STEAM_DIR/config/config.vdf" "$APPID" "$TOOL_NAME" <<'PY'
+import re, sys
+
+action, path, appid, tool = sys.argv[1:5]
+text = open(path, encoding="utf-8", errors="surrogateescape").read()
+
+def block(key, start, end):
+    """Span (open brace, close brace) of the block named key inside text[start:end]."""
+    m = re.compile(r'"%s"\s*\{' % re.escape(key), re.I).search(text, start, end)
+    if not m:
+        return None
+    depth, i, quoted = 0, m.end() - 1, False
+    while i < end:
+        c = text[i]
+        if quoted:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return m.end() - 1, i
+        i += 1
+    return None
+
+span = (0, len(text))
+for key in ("InstallConfigStore", "Software", "Valve", "Steam"):
+    found = block(key, span[0], span[1])
+    if not found:
+        sys.exit("cannot find %s in %s" % (key, path))
+    span = found
+steam = span
+
+mapping = block("CompatToolMapping", steam[0], steam[1])
+entry = block(appid, mapping[0], mapping[1]) if mapping else None
+current = None
+if entry:
+    m = re.search(r'"name"\s+"([^"]*)"', text[entry[0]:entry[1]])
+    current = m.group(1) if m else None
+
+if action == "get":
+    print(current or "")
+    sys.exit(0)
+
+if current == tool:
+    sys.exit(0)
+
+body = '\n%(t)s\t"name"\t\t"%(tool)s"\n%(t)s\t"config"\t\t""\n%(t)s\t"priority"\t\t"250"\n%(t)s'
+if entry:
+    indent = re.search(r"[ \t]*$", text[:entry[1]]).group(0)
+    text = text[:entry[0] + 1] + body % {"t": indent, "tool": tool} + text[entry[1]:]
+elif mapping:
+    indent = re.search(r"[ \t]*$", text[:mapping[1]]).group(0)
+    t = indent + "\t"
+    new = '\t"%s"\n%s{%s}\n%s' % (appid, t, body % {"t": t, "tool": tool}, indent)
+    text = text[:mapping[1]] + new + text[mapping[1]:]
+else:
+    indent = re.search(r"[ \t]*$", text[:steam[1]]).group(0)
+    t, t2 = indent + "\t", indent + "\t\t"
+    new = '\t"CompatToolMapping"\n%s{\n%s"%s"\n%s{%s}\n%s}\n%s' % (
+        t, t2, appid, t2, body % {"t": t2, "tool": tool}, t, indent)
+    text = text[:steam[1]] + new + text[steam[1]:]
+
+open(path, "w", encoding="utf-8", errors="surrogateescape").write(text)
+PY
+}
+
+[[ -f "$STEAM_DIR/config/config.vdf" ]] || die "Steam has never been started; start it once and log in"
+
+if [[ "$PROTON" == "latest" ]]; then
+  read -r PROTON _ < <(proton_release latest) || true
+  [[ -n "$PROTON" ]] || die "could not look up the latest GE-Proton release"
+fi
+if ! TOOL_NAME="$(installed_tool "$PROTON")"; then
+  read -r tag tarball_url checksum_url < <(proton_release "$PROTON") || true
+  [[ -n "${tag:-}" ]] || die "cannot find GE-Proton release '$PROTON'"
+  install_proton "$tag" "$tarball_url" "$checksum_url"
+  TOOL_NAME="$(installed_tool "$PROTON")" || die "$PROTON did not install correctly"
+fi
+
+current_tool="$(compat_tool get)"
+if [[ "$current_tool" != "$TOOL_NAME" ]]; then
+  step "Telling Steam to run Assetto Corsa with $TOOL_NAME"
+  [[ -z "$current_tool" ]] || info "(it was set to $current_tool)"
+  stop_steam
+  cp "$STEAM_DIR/config/config.vdf" "$STEAM_DIR/config/config.vdf.assetto-corsa-setup.bak"
+  compat_tool set
+  [[ "$(compat_tool get)" == "$TOOL_NAME" ]] || die "could not set the compatibility tool in config.vdf"
+else
+  step "Steam already runs Assetto Corsa with $TOOL_NAME"
+fi
+
+# ----------------------------------------------------------------- prefix --
+
+# A prefix built by another Proton version does not survive the switch.
+if [[ -f "$COMPATDATA/version" ]] && (( ! FRESH )); then
+  prefix_tool="$(head -n1 "$COMPATDATA/version")"
+  if [[ "$prefix_tool" != "$PROTON" ]]; then
+    warn "the Wine prefix was made by $prefix_tool; rebuilding it for $PROTON."
+    FRESH=1
+  fi
+fi
+
+# Settings moved aside by an earlier run that did not finish go back first.
+restore_config_backup() {
+  [[ -d "$CONFIG_BACKUP" ]] || return 0
+  if [[ -d "$CONFIG_BACKUP/Assetto Corsa" && ! -e "$AC_DOCS" ]]; then
+    mkdir -p "$(dirname "$AC_DOCS")"
+    mv "$CONFIG_BACKUP/Assetto Corsa" "$AC_DOCS"
+  fi
+  if [[ -d "$CONFIG_BACKUP/AcTools Content Manager" && ! -e "$CM_DATA" ]]; then
+    mkdir -p "$(dirname "$CM_DATA")"
+    mv "$CONFIG_BACKUP/AcTools Content Manager" "$CM_DATA"
+  fi
+  if [[ -d "$CONFIG_BACKUP/lfm-hub" && ! -e "$LFM_DATA" ]]; then
+    mkdir -p "$(dirname "$LFM_DATA")"
+    mv "$CONFIG_BACKUP/lfm-hub" "$LFM_DATA"
+  fi
+  if [[ -d "$CONFIG_BACKUP/LFM App" && ! -e "$LFM_APP" ]]; then
+    mkdir -p "$(dirname "$LFM_APP")"
+    mv "$CONFIG_BACKUP/LFM App" "$LFM_APP"
+  fi
+  if [[ -d "$CONFIG_BACKUP/TheTenths-profile" && ! -e "$COACH_DATA" ]]; then
+    mkdir -p "$(dirname "$COACH_DATA")"
+    mv "$CONFIG_BACKUP/TheTenths-profile" "$COACH_DATA"
+  fi
+  if [[ -d "$CONFIG_BACKUP/TheTenths-app" && ! -e "$COACH_APP" ]]; then
+    mkdir -p "$(dirname "$COACH_APP")"
+    mv "$CONFIG_BACKUP/TheTenths-app" "$COACH_APP"
+  fi
+  rmdir "$CONFIG_BACKUP" 2> /dev/null \
+    || warn "older settings were left in $CONFIG_BACKUP because newer ones exist"
+}
+
+if (( FRESH )) && [[ -d "$COMPATDATA" ]]; then
+  pgrep -f '^[A-Za-z]:\\.*\\LFM App\\LFM App\.exe' > /dev/null \
+    && die "Close LFM App before rebuilding its Proton prefix"
+  pgrep -x 'thetenths-clien' > /dev/null \
+    && die "Close TheTenths before rebuilding its Proton prefix"
+  for saved in "Assetto Corsa" "AcTools Content Manager" lfm-hub "LFM App" TheTenths-profile TheTenths-app; do
+    [[ ! -e "$CONFIG_BACKUP/$saved" ]] \
+      || die "Recover the previous settings backup at $CONFIG_BACKUP before rebuilding the prefix"
+  done
+  step "Rebuilding the Wine prefix (keeping settings, presets and plugins)"
+  mkdir -p "$CONFIG_BACKUP"
+  [[ ! -d "$AC_DOCS" || -e "$CONFIG_BACKUP/Assetto Corsa" ]] || mv "$AC_DOCS" "$CONFIG_BACKUP/"
+  [[ ! -d "$CM_DATA" || -e "$CONFIG_BACKUP/AcTools Content Manager" ]] || mv "$CM_DATA" "$CONFIG_BACKUP/"
+  [[ ! -d "$LFM_DATA" || -e "$CONFIG_BACKUP/lfm-hub" ]] || mv "$LFM_DATA" "$CONFIG_BACKUP/"
+  [[ ! -d "$LFM_APP" || -e "$CONFIG_BACKUP/LFM App" ]] || mv "$LFM_APP" "$CONFIG_BACKUP/"
+  [[ ! -d "$COACH_DATA" || -e "$CONFIG_BACKUP/TheTenths-profile" ]] || mv "$COACH_DATA" "$CONFIG_BACKUP/TheTenths-profile"
+  [[ ! -d "$COACH_APP" || -e "$CONFIG_BACKUP/TheTenths-app" ]] || mv "$COACH_APP" "$CONFIG_BACKUP/TheTenths-app"
+  rm -rf "$COMPATDATA"
+fi
+restore_config_backup
+
+# ------------------------------------------------- Content Manager and CSP --
+
+is_content_manager() { grep -aq "AcManager" "$1"; }
+
+step "Content Manager"
+if [[ -f "$AC_COMMON/AssettoCorsa.exe" ]] && is_content_manager "$AC_COMMON/AssettoCorsa.exe"; then
+  info "already installed"
+else
+  info "downloading..."
+  download "https://acstuff.club/app/latest.zip" "$TMP/cm.zip"
+  mkdir "$TMP/cm"
+  unzip -q "$TMP/cm.zip" -d "$TMP/cm"
+  [[ -f "$TMP/cm/Content Manager.exe" ]] || die "unexpected Content Manager download"
+  # Steam puts the stock launcher back when it updates or verifies the game.
+  if [[ -f "$AC_COMMON/AssettoCorsa.exe" ]]; then
+    mv -f "$AC_COMMON/AssettoCorsa.exe" "$AC_COMMON/AssettoCorsa_original.exe"
+  fi
+  cp "$TMP/cm/Content Manager.exe" "$AC_COMMON/AssettoCorsa.exe"
+  [[ ! -f "$TMP/cm/Manifest.json" ]] || cp "$TMP/cm/Manifest.json" "$AC_COMMON/"
+  info "installed; the stock launcher is kept as AssettoCorsa_original.exe"
+fi
+
+if [[ ! -f "$AC_COMMON/content/fonts/system/segoeui.ttf" ]]; then
+  info "installing its fonts..."
+  download "https://files.acstuff.ru/shared/T0Zj/fonts.zip" "$TMP/fonts.zip"
+  mkdir "$TMP/fonts"
+  unzip -q "$TMP/fonts.zip" -d "$TMP/fonts"
+  mkdir -p "$AC_COMMON/content/fonts"
+  cp -r "$TMP/fonts/system" "$AC_COMMON/content/fonts/"
+fi
+
+installed_csp_version() {
+  local manifest="$AC_COMMON/extension/config/data_manifest.ini"
+  [[ -f "$manifest" && -f "$AC_COMMON/dwrite.dll" ]] || return 0
+  sed -n 's/^SHADERS_PATCH=\(.*\)$/\1/p' "$manifest" | tr -d '\r' | head -n1
+}
+
+if (( INSTALL_CSP )); then
+  step "Custom Shaders Patch"
+  csp_installed="$(installed_csp_version)"
+  if [[ -n "$csp_installed" && ( -z "$CSP_VERSION" || "$CSP_VERSION" == "$csp_installed" ) ]]; then
+    info "v$csp_installed already installed"
+  else
+    csp_wanted="${CSP_VERSION:-$CSP_VERSION_DEFAULT}"
+    info "downloading v$csp_wanted..."
+    download "https://acstuff.club/patch/?get=$csp_wanted" "$TMP/csp.zip"
+    unzip -tq "$TMP/csp.zip" > /dev/null || die "Custom Shaders Patch v$csp_wanted could not be downloaded"
+    unzip -qo "$TMP/csp.zip" -d "$AC_COMMON"
+    rm -f "$TMP/csp.zip"
+    info "installed v$csp_wanted"
+  fi
+fi
+
+# ------------------------------------------------ Content Manager settings --
+
+steam_id() {
+  local id
+  id="$(grep -oP '"LastOwner"\s+"\K[0-9]+' "$STEAMAPPS/appmanifest_$APPID.acf" 2> /dev/null | head -n1 || true)"
+  if [[ -z "$id" || "$id" == "0" ]]; then
+    id="$(python3 - "$STEAM_DIR/config/loginusers.vdf" <<'PY' || true
+import re, sys
+try:
+    text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+except OSError:
+    sys.exit(0)
+users = re.findall(r'"(\d{17})"\s*\{(.*?)\}', text, re.S)
+recent = [u for u, body in users if re.search(r'"MostRecent"\s+"1"', body)]
+print((recent or [u for u, _ in users] or [""])[0])
+PY
+)"
+  fi
+  echo "$id"
+}
+
+# Writes settings into Content Manager's Values.data, keeping everything else.
+# With --get KEY, prints that setting instead.
+cm_values() { # key=value... | --get key
+  mkdir -p "$CM_DATA"
+  python3 - "$CM_DATA/Values.data" "$@" <<'PY'
+import os, sys, zlib
+
+path, args = sys.argv[1], sys.argv[2:]
+
+def lzf_decompress(data):
+    out, i = bytearray(), 0
+    while i < len(data):
+        ctrl = data[i]; i += 1
+        if ctrl < 32:
+            out += data[i:i + ctrl + 1]; i += ctrl + 1
+        else:
+            length = ctrl >> 5
+            if length == 7:
+                length += data[i]; i += 1
+            ref = len(out) - ((ctrl & 0x1F) << 8) - data[i] - 1; i += 1
+            if ref < 0:
+                raise ValueError("corrupt LZF data")
+            for _ in range(length + 2):
+                out.append(out[ref]); ref += 1
+    return bytes(out)
+
+def load(path):
+    try:
+        raw = open(path, "rb").read()
+    except OSError:
+        return b""
+    if not raw:
+        return b""
+    if raw[0] == 11:
+        return lzf_decompress(raw[1:])
+    if raw[0] == 0:
+        return zlib.decompress(raw[1:], -15)
+    if any(b < 0x20 and b not in (9, 10, 13) for b in raw):
+        return zlib.decompress(raw, -15)
+    return raw
+
+def encode(value):
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "")
+
+try:
+    lines = load(path).decode("utf-8").split("\n")
+except Exception as e:
+    sys.exit("cannot read %s: %s" % (path, e))
+if lines and lines[0].startswith("version:"):
+    if lines[0].strip() != "version: 2":
+        sys.exit("%s has an unknown format (%s)" % (path, lines[0]))
+    lines = lines[1:]
+lines = [l for l in lines if l]
+
+def decode(value):
+    out, i = [], 0
+    while i < len(value):
+        if value[i] == "\\" and i + 1 < len(value):
+            out.append({"n": "\n", "t": "\t"}.get(value[i + 1], value[i + 1])); i += 2
+        else:
+            out.append(value[i]); i += 1
+    return "".join(out)
+
+if args[:1] == ["--get"]:
+    prefix = encode(args[1]) + "\t"
+    found = [l[len(prefix):] for l in lines if l.startswith(prefix)]
+    if not found:
+        sys.exit(1)
+    print(decode(found[-1]))
+    sys.exit(0)
+
+for key, value in (a.split("=", 1) for a in args):
+    # "?key" only sets a default: a value already there is left alone.
+    only_if_missing = key.startswith("?")
+    prefix = encode(key.lstrip("?")) + "\t"
+    if only_if_missing and any(l.startswith(prefix) for l in lines):
+        continue
+    lines = [l for l in lines if not l.startswith(prefix)]
+    lines.append(prefix + encode(value))
+
+# Content Manager reads the file as plain text when it holds no control bytes.
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+    f.write("version: 2\n" + "\n".join(lines) + "\n")
+os.replace(tmp, path)
+PY
+}
+
+# The scale of the display the game will open on, as Content Manager's
+# interface scale. Only compositors that leave X11 apps unscaled need one.
+display_scale() {
+  local dpi
+  if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl > /dev/null; then
+    python3 -c '
+import json, subprocess
+def hypr(*args):
+    return json.loads(subprocess.run(["hyprctl", "-j", *args], capture_output=True, text=True).stdout)
+option = hypr("getoption", "xwayland:force_zero_scaling")
+if option.get("int", option.get("bool")):
+    focused = [m for m in hypr("monitors") if m.get("focused")]
+    print(focused[0]["scale"] if focused else 1)
+else:
+    print(1)
+' 2> /dev/null && return 0
+  fi
+  if command -v xrdb > /dev/null; then
+    dpi="$(xrdb -query 2> /dev/null | sed -n 's/^Xft\.dpi:[[:space:]]*\([0-9.]*\).*/\1/p' | head -n1)"
+    if [[ -n "$dpi" ]]; then
+      python3 -c "print($dpi / 96)"
+      return 0
+    fi
+  fi
+  echo 1
+}
+
+CM_SCALE="$(python3 -c 'import sys; print("%g" % min(max(round(float(sys.argv[1]), 2), 0.5), 4))' \
+  "${SCALE:-$(display_scale)}" 2> /dev/null)" || CM_SCALE=1
+
+configure_content_manager() {
+  local values=("_ac_root=$WIN_AC_ROOT") id
+  id="$(steam_id)"
+  [[ -z "$id" ]] || values+=("SteamId=$id")
+  restore_plugins
+  # With plugins in place there is nothing left for the first-run wizard to ask.
+  if has_plugins "$CM_DATA/Plugins"; then
+    values+=("_wizardVersion=2" "_second_run=0")
+  fi
+  if [[ -n "$SCALE" ]]; then
+    values+=("__uiScale_2=$CM_SCALE")
+  elif [[ "$CM_SCALE" != "1" ]]; then
+    values+=("?__uiScale_2=$CM_SCALE")
+  fi
+  # Content Manager recommends ideal text formatting at scales other than 100%.
+  [[ "$CM_SCALE" == "1" ]] || values+=("?appearance_idealFormattingMode_2=True")
+  cm_values "${values[@]}"
+
+  # Lets Content Manager see which Steam account is logged in.
+  mkdir -p "$PFX/drive_c/Program Files (x86)/Steam/config"
+  ln -sfn "$STEAM_DIR/config/loginusers.vdf" "$PFX/drive_c/Program Files (x86)/Steam/config/loginusers.vdf"
+
+  # Its Start Menu shortcut makes it crash on startup under Wine.
+  rm -f "$WIN_USER/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Content Manager.lnk"
+}
+
+step "Configuring Content Manager"
+configure_content_manager
+info "game folder: $WIN_AC_ROOT"
+info "interface scale: $(cm_values --get __uiScale_2 || echo 1)"
+if has_plugins "$CM_DATA/Plugins"; then
+  info "plugins: $(find "$CM_DATA/Plugins" -mindepth 2 -maxdepth 2 -name Manifest.json | wc -l) installed"
+fi
+
+# ---------------------------------------------------------------- first run --
+
+# Proton builds the prefix and installs .NET and friends the first time the
+# game starts. That takes minutes and shows nothing, so do it here and wait.
+first_run() {
+  local waited=0 last="" now
+  step "Starting Assetto Corsa once so Proton can build its Wine prefix"
+  info "This takes several minutes and shows no window until it is done."
+  setsid -f "${STEAM_CMD[@]}" -applaunch "$APPID" > /dev/null 2>&1
+  until [[ -n "$(launcher_pids)" ]]; do
+    sleep 3
+    (( waited += 3 ))
+    if [[ -f "$PFX/winetricks.log" ]]; then
+      now="$(tail -n1 "$PFX/winetricks.log")"
+      [[ "$now" == "$last" ]] || { info "installed: $now"; last="$now"; }
+    fi
+    if (( waited > 300 )) && ! game_session_running; then
+      die "Assetto Corsa stopped before its launcher came up; start it from Steam and look for a prompt"
+    fi
+    (( waited < FIRST_RUN_TIMEOUT )) || die "gave up after $(( FIRST_RUN_TIMEOUT / 60 )) minutes waiting for Assetto Corsa to start"
+  done
+  info "Content Manager came up; closing it to finish the setup."
+  sleep 15
+  stop_game_session
+}
+
+if [[ ! -f "$READY_MARKER" || ! -f "$PFX/user.reg" ]]; then
+  first_run
+  [[ -f "$PFX/user.reg" ]] || die "Proton did not create the Wine prefix"
+  # Content Manager was running; make sure its settings are still what we want.
+  configure_content_manager
+  touch "$READY_MARKER"
+else
+  step "Wine prefix is already set up"
+fi
+
+if (( INSTALL_CSP )) && ! grep -qx "corefonts" "$PFX/winetricks.log" 2> /dev/null; then
+  if command -v protontricks > /dev/null; then
+    step "Installing the fonts Custom Shaders Patch needs (this takes a while)"
+    STEAM_DIR="$STEAM_DIR" protontricks "$APPID" corefonts > "$TMP/corefonts.log" 2>&1 \
+      || { tail -n 20 "$TMP/corefonts.log" >&2; warn "could not install corefonts; text in Custom Shaders Patch apps may look wrong"; }
+  else
+    warn "protontricks is not installed; skipping the fonts Custom Shaders Patch needs"
+  fi
+fi
+
+# ------------------------------------------------- Content Manager's font --
+
+# Proton's prefix maps Segoe UI, the font Content Manager's interface is set
+# in, to Times New Roman. Selawik is Microsoft's open-source stand-in for it.
+wine_regedit() { # file.reg
+  local status=0
+  cp "$1" "$PFX/drive_c/assetto-corsa-setup.reg"
+  STEAM_DIR="$STEAM_DIR" protontricks -c 'wine regedit /S C:\\assetto-corsa-setup.reg' "$APPID" \
+    > "$TMP/regedit.log" 2>&1 || status=$?
+  rm -f "$PFX/drive_c/assetto-corsa-setup.reg"
+  return "$status"
+}
+
+if ! command -v protontricks > /dev/null; then
+  warn "protontricks is not installed; skipping Content Manager's interface font"
+else
+  if [[ ! -f "$PFX/drive_c/windows/Fonts/selawk.ttf" ]] || ! grep -q '^"Segoe UI"="Selawik"' "$PFX/user.reg"; then
+    step "Giving Content Manager a proper interface font"
+    download "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip" "$TMP/selawik.zip"
+    unzip -qo -j "$TMP/selawik.zip" '*.ttf' -d "$TMP/selawik"
+    cp "$TMP/selawik/"*.ttf "$PFX/drive_c/windows/Fonts/"
+    cat > "$TMP/fonts.reg" <<'EOF'
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"Segoe UI"="Selawik"
+"Segoe UI Light"="Selawik Light"
+"Segoe UI Semilight"="Selawik Semilight"
+"Segoe UI Semibold"="Selawik Semibold"
+EOF
+    wine_regedit "$TMP/fonts.reg" || { tail -n 20 "$TMP/regedit.log" >&2; warn "could not set Content Manager's interface font"; }
+  fi
+  if ! grep -qx "fontsmooth=rgb" "$PFX/winetricks.log" 2> /dev/null; then
+    step "Turning on font smoothing"
+    STEAM_DIR="$STEAM_DIR" protontricks "$APPID" fontsmooth=rgb > "$TMP/fontsmooth.log" 2>&1 \
+      || { tail -n 20 "$TMP/fontsmooth.log" >&2; warn "could not turn on font smoothing"; }
+  fi
+fi
+
+# Pure runs after prefix setup, when both CSP and the user's cfg directory exist.
+if [[ -n "$PURE_ARCHIVE" ]]; then
+  step "Pure 3.59 from your local download"
+  pure_setup install
+elif [[ "$PURE_MODE" != skip ]]; then
+  info "No local Pure 3.59 ZIP found; use --pure ZIP to install one."
+fi
+
+if [[ -n "$HUD_ARCHIVE" ]]; then
+  step "CMRT HUD from your local download"
+  hud_setup install
+elif [[ "$HUD_MODE" != skip ]]; then
+  info "No local CMRT HUD ZIP found; use --hud ZIP to install one."
+fi
+
+# ------------------------------------------------------- exact MOZA RPM --
+
+moza_telemetry_setup() {
+  python3 - "$AC_COMMON" "$CACHE_DIR" <<'PY_MOZA'
+from datetime import datetime
+from pathlib import Path
+import shutil
+import sys
+
+game, cache = map(Path, sys.argv[1:])
+if not (game / "dwrite.dll").is_file():
+    print("    MOZA telemetry needs CSP; skipping.")
+    raise SystemExit(0)
+app = game / "apps/lua/OmarchyMoza"
+files = {
+    "manifest.ini": """[ABOUT]
+NAME = MOZA Rev Telemetry
+AUTHOR = Carmine Paolino
+VERSION = 2.0
+DESCRIPTION = Sends RPM, the car's actual limiter and pedal-haptic inputs to the local MOZA panel.
+
+[CORE]
+LAZY = NONE
+""",
+    "OmarchyMoza.lua": """-- CSP supplies the actual limit on every frame, including after car changes.
+-- Pedal haptics also get inputs, ABS/TC activity, slip and suspension.
+-- Only loopback UDP is used; no telemetry leaves this computer.
+local socket = require('shared/socket')
+local sender = assert(socket.udp())
+sender:settimeout(0)
+sender:setsockname('127.0.0.1', 0)
+ac.onRelease(function() sender:close() end)
+local elapsed = 0
+
+local function wheels(car, field)
+  local w = car.wheels
+  return string.format('[%.4f,%.4f,%.4f,%.4f]',
+    w[0][field], w[1][field], w[2][field], w[3][field])
+end
+
+function script.update(dt)
+  elapsed = elapsed + dt
+  if elapsed < 1 / 60 then return end
+  elapsed = elapsed % (1 / 60)
+  local car = ac.getCar(0)
+  if not car then return end
+  local limit = math.floor(car.rpmLimiter + 0.5)
+  local idle = math.max(0, math.floor(car.rpmMinimum + 0.5))
+  if limit <= idle then return end
+  local sim = ac.getSim()
+  local packet = string.format('{"protocol":"omarchy-moza-ac/2","redline":%d,"idle":%d', limit, idle)
+  if sim.isPaused or sim.isReplayActive or sim.isInMainMenu then
+    -- No inputs, so no vibration either.
+    packet = packet .. ',"rpm":0}'
+  else
+    packet = packet .. string.format(
+      ',"rpm":%d,"gear":%d,"speed":%.3f,"throttle":%.3f,"brake":%.3f,"clutch":%.3f'
+      .. ',"abs":%s,"tc":%s,"slip":%s,"suspension":%s}',
+      math.max(0, math.floor(car.rpm + 0.5)), car.gear, car.speedKmh / 3.6,
+      car.gas, car.brake, car.clutch, tostring(car.absInAction == true),
+      tostring(car.tractionControlInAction == true),
+      wheels(car, 'slipRatio'), wheels(car, 'suspensionTravel'))
+  end
+  sender:sendto(packet, '127.0.0.1', 9997)
+end
+""",
+}
+backup = cache / "backups" / ("moza-telemetry-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+# Check every destination before writing anything.
+for name in files:
+    dest = app / name
+    if dest.is_symlink() or not dest.resolve().is_relative_to(game.resolve()):
+        raise SystemExit("MOZA telemetry destination escapes the game folder")
+for name, data in files.items():
+    dest = app / name
+    if dest.exists() and dest.read_text() == data:
+        continue
+    if dest.exists():
+        backup.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(dest, backup / name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(data)
+print("    MOZA receives the car's RPM limit and pedal-haptic inputs via localhost UDP :9997 next session.")
+if backup.exists():
+    print(f"    Previous telemetry app backed up in {backup}")
+PY_MOZA
+}
+
+if (( INSTALL_MOZA_TELEMETRY )); then
+  step "MOZA rev lights: actual Assetto Corsa RPM limit"
+  moza_telemetry_setup
+fi
+
+if [[ -n "$LFM_INSTALLER" ]]; then
+  step "LFM App from your local download"
+  lfm_setup install
+elif [[ "$LFM_MODE" != skip ]]; then
+  info "No local LFM installer found; use --lfm EXE to install it."
+fi
+
+if [[ -n "$COACH_EXE" ]]; then
+  step "TheTenths Coach from your local download"
+  coach_setup install
+elif [[ "$COACH_MODE" != skip ]]; then
+  info "No local TheTenths client found; use --coach EXE to install it."
+fi
+
+# ----------------------------------------------------------- desktop entry --
+
+step "Desktop entry"
+mkdir -p "$(dirname "$AC_DESKTOP")"
+launch="${STEAM_CMD[*]} -applaunch $APPID %u"
+if [[ -f "$AC_DESKTOP" ]]; then
+  sed -i "s|^Exec=.*|Exec=$launch|" "$AC_DESKTOP"
+else
+  cat > "$AC_DESKTOP" <<EOF
+[Desktop Entry]
+Name=Assetto Corsa
+Comment=Play this game on Steam
+Exec=$launch
+Icon=steam_icon_$APPID
+Terminal=false
+Type=Application
+Categories=Game;
+EOF
+fi
+if command -v xdg-mime > /dev/null; then
+  xdg-mime default "Assetto Corsa.desktop" x-scheme-handler/acmanager
+  info "acmanager:// links open in Content Manager (while it is not already open)"
+fi
+
+save_plugins
+steam_running || setsid -f "${STEAM_CMD[@]}" -silent > /dev/null 2>&1
+
+echo
+echo "${bold}Assetto Corsa is set up.${reset} Start it from Steam; it opens Content Manager."
+if ! has_plugins "$CM_DATA/Plugins"; then
+  cat <<EOF
+
+Content Manager will show its welcome screen once, with the game folder filled
+in. Click "Install recommended plugins", then OK. Do not create the Start Menu
+shortcut. Run this script again afterwards and it will keep the plugins
+for any future rebuild.
+EOF
+fi

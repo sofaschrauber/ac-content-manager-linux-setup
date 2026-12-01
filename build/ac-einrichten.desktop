@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Assetto Corsa einrichten
+Comment=Assetto Corsa mit Content Manager unter Linux einrichten
+Exec=ac-einrichten
+Icon=ac-einrichten
+Categories=Game;Utility;
+Terminal=false

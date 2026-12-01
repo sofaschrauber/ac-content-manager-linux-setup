@@ -1,0 +1,7 @@
+build/work/
+build/lib/
+build/bdist.*/
+*.egg-info/
+*.AppImage
+__pycache__/
+.pytest_cache/
