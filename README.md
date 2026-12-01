@@ -2,12 +2,18 @@
 
 Ein Programm für Linux, das Assetto Corsa (Steam) zusammen mit dem Content Manager einrichtet. Du drückst einen Knopf, mehr musst du nicht tun.
 
+![Startseite](bilder/start.png)
+
 ## Benutzen
 
 1. Assetto Corsa in Steam installieren und Steam einmal starten.
 2. Die Datei `Assetto-Corsa-einrichten-1.5.0-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
 3. „Jetzt einrichten“ drücken. Steam wird kurz geschlossen. Der erste Start des Spiels dauert mehrere Minuten und zeigt zwischendurch nichts an. Das ist normal.
 4. Danach Assetto Corsa in Steam starten. Der Content Manager öffnet sich.
+
+![Einrichtung läuft](bilder/laeuft.png)
+
+![Fertig](bilder/fertig.png)
 
 Ist alles eingerichtet, gibt es „Assetto Corsa starten“ und „Deinstallieren“. Beim Deinstallieren kommt das Original-Startprogramm zurück. Spiel, Autos, Strecken und Mods bleiben.
 
