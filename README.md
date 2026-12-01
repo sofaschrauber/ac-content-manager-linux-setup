@@ -1,4 +1,4 @@
-# Assetto Corsa Content Manager für Linux einrichten, Version 1.5.1
+# Assetto Corsa Content Manager für Linux einrichten, Version 1.5.2
 
 Deutsch · [English](#english)
 
@@ -9,7 +9,7 @@ Ein Programm für Linux, das den Content Manager für Assetto Corsa (Steam) einr
 ## Benutzen
 
 1. Assetto Corsa in Steam installieren und Steam einmal starten.
-2. Die Datei `Assetto-Corsa-Content-Manager-einrichten-1.5.1-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
+2. Die Datei `Assetto-Corsa-Content-Manager-einrichten-1.5.2-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
 3. „Jetzt einrichten“ drücken. Steam wird kurz geschlossen. Der erste Start des Spiels dauert mehrere Minuten und zeigt zwischendurch nichts an. Das ist normal.
 4. Danach Assetto Corsa in Steam starten. Der Content Manager öffnet sich.
 
@@ -58,9 +58,9 @@ Dieses Programm steht unter der GPL-2.0 (Datei `LICENSE`), weil es das Skript vo
 
 <a id="english"></a>
 
-# Assetto Corsa Content Manager Setup for Linux, version 1.5.1
+# Assetto Corsa Content Manager Setup for Linux, version 1.5.2
 
-[Deutsch](#assetto-corsa-content-manager-für-linux-einrichten-version-151) · English
+[Deutsch](#assetto-corsa-content-manager-für-linux-einrichten-version-152) · English
 
 A Linux program that sets up the Content Manager for Assetto Corsa (Steam), including Proton and the CSP graphics extension. You press one button, nothing more to do. The program's interface is in German.
 
@@ -69,7 +69,7 @@ A Linux program that sets up the Content Manager for Assetto Corsa (Steam), incl
 ## How to use
 
 1. Install Assetto Corsa in Steam and start Steam once.
-2. Download `Assetto-Corsa-Content-Manager-einrichten-1.5.1-x86_64.AppImage` from Releases. Right-click, Properties, Permissions: allow "Executable". Then double-click it.
+2. Download `Assetto-Corsa-Content-Manager-einrichten-1.5.2-x86_64.AppImage` from Releases. Right-click, Properties, Permissions: allow "Executable". Then double-click it.
 3. Press "Jetzt einrichten" (Set up now). Steam is closed briefly. The first start of the game takes several minutes and shows nothing in between. That is normal.
 4. Then start Assetto Corsa in Steam. The Content Manager opens.
 
