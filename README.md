@@ -1,77 +1,33 @@
-# Assetto Corsa einrichten – Version 1.5.0
+# Assetto Corsa einrichten, Version 1.5.0
 
-Ein Programm mit grafischer Oberfläche, das Assetto Corsa (Steam) unter Linux mit dem Content Manager
-einrichtet. Ein Klick, keine Kommandozeile.
+Ein Programm für Linux, das Assetto Corsa (Steam) zusammen mit dem Content Manager einrichtet. Du drückst einen Knopf, mehr musst du nicht tun.
 
 ## Benutzen
 
 1. Assetto Corsa in Steam installieren und Steam einmal starten.
-2. Die Datei `Assetto-Corsa-einrichten-1.5.0-x86_64.AppImage` herunterladen, mit Rechtsklick
-   (Eigenschaften, Zugriffsrechte) „Ausführbar“ erlauben und doppelt anklicken.
-3. „Jetzt einrichten“ drücken. Steam wird kurz geschlossen. Der erste Start des Spiels dauert
-   mehrere Minuten und zeigt zwischendurch nichts an. Das ist normal.
-4. Danach Assetto Corsa in Steam starten. Es öffnet sich der Content Manager.
+2. Die Datei `Assetto-Corsa-einrichten-1.5.0-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
+3. „Jetzt einrichten“ drücken. Steam wird kurz geschlossen. Der erste Start des Spiels dauert mehrere Minuten und zeigt zwischendurch nichts an. Das ist normal.
+4. Danach Assetto Corsa in Steam starten. Der Content Manager öffnet sich.
 
-Ohne AppImage: Doppelklick auf `Assetto-Corsa-einrichten.desktop` im Programmordner (KDE fragt beim ersten Mal nach
-Vertrauen, dann „Ausführbar“ erlauben). Oder `./start.sh`. Beides braucht Python 3 und PySide6 auf dem System.
-Ohne zusätzliche Programme läuft nur das AppImage.
+Ist alles eingerichtet, gibt es „Assetto Corsa starten“ und „Deinstallieren“. Beim Deinstallieren kommt das Original-Startprogramm zurück. Spiel, Autos, Strecken und Mods bleiben.
 
-Das Programm startet im Vollbild (F11 oder Esc wechselt ins Fenster). Das Fenster hat keinen Rahmen:
-Verschieben an freier Fläche, Minimieren, Vollbild und Schließen oben rechts, Größe ändern an der Ecke unten rechts.
-Ist alles eingerichtet, gibt es „Assetto Corsa starten“ und „Deinstallieren …“ (holt das Original-Startprogramm
-zurück, entfernt CSP und den Startmenü-Eintrag, auf Wunsch auch die Windows-Umgebung; Spiel, Autos, Strecken
-und Mods bleiben). Ein eigenes Hintergrundbild: `~/.config/ac-einrichten/hintergrund.jpg`.
+Das Programm startet im Vollbild. Mit F11 oder Esc wechselst du ins Fenster.
 
-## Was das Programm macht (und was nicht)
+## Gut zu wissen
 
-Die ganze Arbeit macht das unveränderte Skript `ac_einrichten/vendor/assetto-corsa-setup`.
-Die Oberfläche startet es, liest seine Ausgabe mit und zeigt Schritte, Fortschritt und Fehler in
-einfachen Worten. Das Skript tut Folgendes:
+- Das Spiel gehört auf eine Linux-Festplatte (ext4 oder btrfs), nicht auf NTFS.
+- Für schöne Schriften im Content Manager braucht es das Programm `protontricks`. Fehlt es, zeigt dir das Programm einen Hinweis. Installiere es dann über die Software-Verwaltung deiner Distribution.
+- Startet das Fenster nicht, fehlt auf manchen Systemen die Bibliothek `libxcb-cursor0` (Fedora und Nobara: `libxcb-cursor`).
+- Startet das Spiel nicht, probiere unter „Erweitert“ die Proton-Version `GE-Proton9-20`. Voreingestellt ist `GE-Proton11-7`.
+- Mit dem echten Spiel ist das Programm noch nicht getestet. Getestet sind nur die Oberfläche und die Auswertung mit einem Test-Skript.
 
-- Steam und das Spiel finden (nativ, Flatpak, Snap, mehrere Bibliotheken)
-- GE-Proton laden (mit Prüfsumme) und für Assetto Corsa in Steam einstellen
-- Content Manager laden und anstelle des Original-Startprogramms einsetzen
-  (das Original bleibt als `AssettoCorsa_original.exe` erhalten)
-- Custom Shaders Patch (CSP) installieren
-- Das Spiel einmal starten, damit Proton die Windows-Umgebung aufbaut
-- Schriften und Skalierung für den Content Manager einrichten, Startmenü-Eintrag und
-  `acmanager://`-Links anlegen
+## Was im Hintergrund passiert
 
-Zusätzlich zum Skript gibt es nur: Spielstart, Deinstallation und die Anzeige „Arbeitet gerade“. Die Oberfläche lässt zusätzliche Dinge des Skripts (Pure, HUD, LFM,
-TheTenths, MOZA) bewusst ausgeschaltet.
+Die Arbeit macht das Skript `assetto-corsa-setup` von crmne. Es liegt unverändert in `ac_einrichten/vendor/`. Die Oberfläche startet es und zeigt seine Schritte in einfachen Worten.
 
-Unter „Erweitert“ stehen drei Einstellungen, die das Skript selbst kennt: Proton-Version,
-CSP ja oder nein, Windows-Umgebung neu aufbauen.
+Das Skript findet Steam und das Spiel, lädt GE-Proton, setzt den Content Manager anstelle des Original-Startprogramms ein, installiert den Custom Shaders Patch und startet das Spiel einmal, damit die Windows-Umgebung entsteht.
 
-## Wichtig zu wissen
-
-- **Proton-Version:** Die Quellen widersprechen sich. Voreingestellt ist `GE-Proton11-7` (vom Skript
-  getestet). Eine Quelle meldet, dass neuere Wine-Versionen CSP blockieren, und empfiehlt
-  `GE-Proton9-20`. Wenn das Spiel mit CSP nicht startet, die zweite Version unter „Erweitert“ probieren.
-- **Hilfsprogramm `protontricks`:** Ohne es werden Schriften übersprungen und der Content Manager
-  sieht schlecht aus. Das Programm zeigt einen Hinweis, installiert es aber nicht selbst.
-  Bitte über die Software-Verwaltung der Distribution nachinstallieren.
-- **Festplatte:** Das Spiel gehört auf eine Linux-Festplatte (ext4 oder btrfs), nicht auf NTFS.
-- **Nicht getestet** mit dem echten Spiel. Getestet sind die Auswertung der Skript-Ausgabe,
-  die Fehlertexte, die Vorprüfung und der Ablauf der Oberfläche mit einem Test-Skript (52 Tests).
-  Das Skript selbst wurde laut seiner Seite nur unter Arch Linux getestet.
-- **AppImage:** Qt braucht auf manchen Systemen die Bibliothek `libxcb-cursor0`
-  (Fedora/Nobara: `libxcb-cursor`). Fehlt sie, startet das Fenster nicht.
-
-## Herkunft und Lizenz
-
-Dieses Programm steht unter der **GPL-2.0** (Datei `LICENSE`), weil es das folgende Skript enthält:
-
-- `assetto-corsa-setup` von crmne, <https://github.com/crmne/assetto-corsa-setup> (GPL-2.0),
-  eine nicht-interaktive Erweiterung von
-- `assettocorsa-linux-setup` von sihawido, <https://github.com/sihawido/assettocorsa-linux-setup> (GPL-2.0).
-
-Das Skript liegt unverändert in `ac_einrichten/vendor/`. Der Hinweis auf den
-Fehler im sihawido-Skript (nie gesetzte Variable) betrifft dieses Skript nicht.
-Ideen für die Prüfliste stammen außerdem aus <https://github.com/datboip/assetto-corsa-csp-linux>.
-
-Der Content Manager, CSP, GE-Proton und die Selawik-Schrift sind **nicht** enthalten.
-Das Skript lädt sie von ihren Webseiten (acstuff.club, GitHub). Sie haben eigene Lizenzen.
+Nicht enthalten sind Content Manager, Custom Shaders Patch, GE-Proton und die Selawik-Schrift. Das Skript lädt sie von ihren Webseiten. Sie haben eigene Lizenzen.
 
 ## Selbst bauen
 
@@ -81,3 +37,11 @@ bash build/baue-appimage.sh      # AppImage (braucht uv und Internet)
 ```
 
 Auf GitHub baut `.github/workflows/appimage.yml` das AppImage bei jedem Tag `v…` oder per Knopf.
+
+## Herkunft und Lizenz
+
+Dieses Programm steht unter der GPL-2.0 (Datei `LICENSE`), weil es das Skript von crmne enthält:
+
+- `assetto-corsa-setup` von crmne, <https://github.com/crmne/assetto-corsa-setup> (GPL-2.0)
+- Es baut auf `assettocorsa-linux-setup` von sihawido auf, <https://github.com/sihawido/assettocorsa-linux-setup> (GPL-2.0).
+- Ideen für die Prüfliste kommen aus <https://github.com/datboip/assetto-corsa-csp-linux>.
