@@ -657,7 +657,7 @@ class MainWindow(QMainWindow):
     def __init__(self, script=SCRIPT):
         super().__init__()
         self.script = Path(script)
-        self.setWindowTitle("Assetto Corsa Content Manager einrichten")
+        self.setWindowTitle("Assetto Corsa Content Manager für Linux einrichten")
         self.setWindowFlag(Qt.FramelessWindowHint, True)   # kein Rahmen, eigene Knöpfe oben rechts
         self.resize(1280, 720)
         self.setMinimumSize(900, 640)
