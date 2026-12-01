@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer  # noqa: E402
 
-from ac_einrichten import core, gui  # noqa: E402
+from ac_content_manager_setup import core, gui  # noqa: E402
 
 FAKE = Path(__file__).resolve().parent / "fake_setup.sh"
 

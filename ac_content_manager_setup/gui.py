@@ -118,7 +118,7 @@ class Page(QWidget):
         self.bar = QWidget()
         self.bar_layout = QHBoxLayout(self.bar)
         outer.addWidget(self.bar)
-        self.left.addWidget(Text(f"Assetto Corsa · V {core.VERSION}", 12, QFont.Light, 3, MUTED, upper=True))
+        self.left.addWidget(Text(f"Content Manager · V {core.VERSION}", 12, QFont.Light, 3, MUTED, upper=True))
         self.left.addWidget(Text(title, 20, QFont.Light, 4, upper=True))
         self.apply_scale(1.0)
 
@@ -889,7 +889,7 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setDesktopFileName("Assetto-Corsa-einrichten")   # feste Kennung für KDE (Fensterregeln, Symbol)
+    app.setDesktopFileName("Assetto-Corsa-Content-Manager-einrichten")   # feste Kennung für KDE (Fensterregeln, Symbol)
     app.setStyleSheet(STYLE)
     window = MainWindow()
     window.showFullScreen()

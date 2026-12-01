@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ac_einrichten import core  # noqa: E402
+from ac_content_manager_setup import core  # noqa: E402
 
-SCRIPT = Path(__file__).resolve().parent.parent / "ac_einrichten" / "vendor" / "assetto-corsa-setup"
+SCRIPT = Path(__file__).resolve().parent.parent / "ac_content_manager_setup" / "vendor" / "assetto-corsa-setup"
 
 
 def feed_all(lines):
@@ -282,7 +282,7 @@ def test_plan_fasst_nichts_ausserhalb_an(tmp_path):
 def test_hintergrund_eigenes_bild_hat_vorrang(tmp_path, monkeypatch):
     monkeypatch.setattr(core.Path, "home", classmethod(lambda cls: tmp_path))
     assert core.background_path().name == "hintergrund.jpg" and "assets" in str(core.background_path())
-    own = tmp_path / ".config/ac-einrichten"
+    own = tmp_path / ".config/ac-content-manager-linux-setup"
     own.mkdir(parents=True)
     (own / "hintergrund.jpg").write_text("x")
     assert core.background_path() == own / "hintergrund.jpg"

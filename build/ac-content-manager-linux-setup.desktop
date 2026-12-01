@@ -2,6 +2,7 @@
 Type=Application
 Name=Assetto Corsa Content Manager für Linux einrichten
 Comment=Den Content Manager für Assetto Corsa unter Linux einrichten
-Exec=sh -c "cd \\"\\$(dirname \\"%k\\")\\" && exec python3 -m ac_einrichten"
-Terminal=false
+Exec=ac-content-manager-linux-setup
+Icon=ac-content-manager-linux-setup
 Categories=Game;Utility;
+Terminal=false

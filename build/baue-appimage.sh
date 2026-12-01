@@ -6,7 +6,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="$(python3 -c "import re;print(re.search(r'VERSION = \"([^\"]+)\"', open('$HERE/ac_einrichten/core.py').read()).group(1))")"
+VERSION="$(python3 -c "import re;print(re.search(r'VERSION = \"([^\"]+)\"', open('$HERE/ac_content_manager_setup/core.py').read()).group(1))")"
 WORK="${WORK:-$HERE/build/work}"
 OUT="$HERE/Assetto-Corsa-Content-Manager-einrichten-$VERSION-x86_64.AppImage"
 
@@ -40,14 +40,14 @@ cat > AppDir/AppRun <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
 export APPDIR="$HERE"
-exec "$HERE/usr/python/bin/python3.12" -m ac_einrichten "$@"
+exec "$HERE/usr/python/bin/python3.12" -m ac_content_manager_setup "$@"
 EOF
 chmod +x AppDir/AppRun
-cp "$HERE/build/ac-einrichten.desktop" "$HERE/build/ac-einrichten.png" AppDir/
-cp "$HERE/build/ac-einrichten.png" AppDir/.DirIcon
+cp "$HERE/build/ac-content-manager-linux-setup.desktop" "$HERE/build/ac-content-manager-linux-setup.png" AppDir/
+cp "$HERE/build/ac-content-manager-linux-setup.png" AppDir/.DirIcon
 
 # 4. Kurzer Start-Test ohne Fenster
-QT_QPA_PLATFORM=offscreen "$PY" -c "from PySide6.QtWidgets import QApplication; from ac_einrichten import gui; a=QApplication([]); gui.MainWindow(); print('Start-Test ok')"
+QT_QPA_PLATFORM=offscreen "$PY" -c "from PySide6.QtWidgets import QApplication; from ac_content_manager_setup import gui; a=QApplication([]); gui.MainWindow(); print('Start-Test ok')"
 
 # 5. Einpacken
 curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage

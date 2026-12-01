@@ -31,7 +31,7 @@ Das Programm startet im Vollbild. Mit F11 oder Esc wechselst du ins Fenster.
 
 ## Was im Hintergrund passiert
 
-Die Arbeit macht das Skript `assetto-corsa-setup` von crmne. Es liegt unverändert in `ac_einrichten/vendor/`. Die Oberfläche startet es und zeigt seine Schritte in einfachen Worten.
+Die Arbeit macht das Skript `assetto-corsa-setup` von crmne. Es liegt unverändert in `ac_content_manager_setup/vendor/`. Die Oberfläche startet es und zeigt seine Schritte in einfachen Worten.
 
 Das Skript findet Steam und das Spiel, lädt GE-Proton, setzt den Content Manager anstelle des Original-Startprogramms ein, installiert den Custom Shaders Patch und startet das Spiel einmal, damit die Windows-Umgebung entsteht.
 
@@ -91,7 +91,7 @@ The program starts in full screen. Press F11 or Esc to switch to a window.
 
 ## What happens behind the scenes
 
-The work is done by the script `assetto-corsa-setup` by crmne. It is included unchanged in `ac_einrichten/vendor/`. The interface starts it and shows its steps in plain words.
+The work is done by the script `assetto-corsa-setup` by crmne. It is included unchanged in `ac_content_manager_setup/vendor/`. The interface starts it and shows its steps in plain words.
 
 The script finds Steam and the game, downloads GE-Proton, puts the Content Manager in place of the original launcher, installs Custom Shaders Patch and starts the game once so that the Windows environment gets built.
 

@@ -312,8 +312,8 @@ def creep_fraction(done_fraction, step_count, seconds_in_step, tau=60.0):
 # ---- Hintergrund, Spielstart, Deinstallation ----
 
 def background_path():
-    """Eigenes Bild in ~/.config/ac-einrichten/hintergrund.jpg hat Vorrang vor dem mitgelieferten."""
-    own = Path.home() / ".config/ac-einrichten/hintergrund.jpg"
+    """Eigenes Bild in ~/.config/ac-content-manager-linux-setup/hintergrund.jpg hat Vorrang vor dem mitgelieferten."""
+    own = Path.home() / ".config/ac-content-manager-linux-setup/hintergrund.jpg"
     return own if own.is_file() else Path(__file__).parent / "assets" / "hintergrund.jpg"
 
 
