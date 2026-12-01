@@ -860,6 +860,8 @@ class MainWindow(QMainWindow):
             os.killpg(self.proc.processId(), signal.SIGTERM)
         except (OSError, ProcessLookupError):
             self.proc.terminate()
+        # Das Spiel startet Steam selbst, es hängt nicht an unserem Skript: dessen Sitzung auch beenden.
+        QProcess.startDetached("pkill", ["-f", f"SteamLaunch AppId={core.APP_ID}"])
 
     def _on_error(self, error):
         if error == QProcess.FailedToStart:
