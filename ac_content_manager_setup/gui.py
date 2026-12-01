@@ -362,7 +362,9 @@ class RunPage(QWidget):
         self.track = Track()
         tlay.addWidget(self.track)
         page.right.addWidget(self.tcard, 0, Qt.AlignRight)
-        self.log_card, log_lay = glass()
+        self.log_card = QWidget()   # ohne Rahmen
+        log_lay = QVBoxLayout(self.log_card)
+        log_lay.setContentsMargins(0, 0, 0, 0)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
@@ -545,7 +547,9 @@ class ResultPage(QWidget):
         left.addWidget(self.warnings)
         left.addStretch(1)
 
-        self.log_card, log_lay = glass()
+        self.log_card = QWidget()   # ohne Rahmen
+        log_lay = QVBoxLayout(self.log_card)
+        log_lay.setContentsMargins(0, 0, 0, 0)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         log_lay.addWidget(self.log)
