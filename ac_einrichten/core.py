@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 APP_ID = 244210
 DEFAULT_PROTON = "GE-Proton11-7"
 PROTON_CHOICES = ["GE-Proton11-7", "GE-Proton9-20"]

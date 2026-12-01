@@ -16,8 +16,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: AppImage
-          path: Assetto-Corsa-einrichten-*.AppImage
+          path: Assetto-Corsa-Content-Manager-einrichten-*.AppImage
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          files: Assetto-Corsa-einrichten-*.AppImage
+          files: Assetto-Corsa-Content-Manager-einrichten-*.AppImage

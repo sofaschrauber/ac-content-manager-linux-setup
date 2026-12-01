@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ac-einrichten"
-version = "1.5.0"
+version = "1.5.1"
 description = "Assetto Corsa Content Manager unter Linux einrichten, per Knopfdruck"
 requires-python = ">=3.9"
 license = { text = "GPL-2.0-only" }

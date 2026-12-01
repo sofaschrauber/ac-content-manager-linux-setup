@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Baut das AppImage "Assetto-Corsa-einrichten-<Version>-x86_64.AppImage".
+# Baut das AppImage "Assetto-Corsa-Content-Manager-einrichten-<Version>-x86_64.AppImage".
 # Aufruf im Projektordner:  bash build/baue-appimage.sh
 # Braucht Internet (Python, PySide6 und appimagetool werden geladen) und "uv"
 # (pip install uv). Läuft auf einem normalen x86_64-Linux, auch in GitHub Actions.
@@ -8,7 +8,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(python3 -c "import re;print(re.search(r'VERSION = \"([^\"]+)\"', open('$HERE/ac_einrichten/core.py').read()).group(1))")"
 WORK="${WORK:-$HERE/build/work}"
-OUT="$HERE/Assetto-Corsa-einrichten-$VERSION-x86_64.AppImage"
+OUT="$HERE/Assetto-Corsa-Content-Manager-einrichten-$VERSION-x86_64.AppImage"
 
 rm -rf "$WORK"; mkdir -p "$WORK/AppDir/usr"
 cd "$WORK"

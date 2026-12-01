@@ -1,4 +1,4 @@
-# Assetto Corsa Content Manager für Linux einrichten, Version 1.5.0
+# Assetto Corsa Content Manager für Linux einrichten, Version 1.5.1
 
 Ein Programm für Linux, das den Content Manager für Assetto Corsa (Steam) einrichtet, mit Proton und der Grafik-Erweiterung CSP. Du drückst einen Knopf, mehr musst du nicht tun.
 
@@ -7,7 +7,7 @@ Ein Programm für Linux, das den Content Manager für Assetto Corsa (Steam) einr
 ## Benutzen
 
 1. Assetto Corsa in Steam installieren und Steam einmal starten.
-2. Die Datei `Assetto-Corsa-einrichten-1.5.0-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
+2. Die Datei `Assetto-Corsa-Content-Manager-einrichten-1.5.1-x86_64.AppImage` unter Releases herunterladen. Rechtsklick, Eigenschaften, Zugriffsrechte: „Ausführbar“ erlauben. Dann doppelt anklicken.
 3. „Jetzt einrichten“ drücken. Steam wird kurz geschlossen. Der erste Start des Spiels dauert mehrere Minuten und zeigt zwischendurch nichts an. Das ist normal.
 4. Danach Assetto Corsa in Steam starten. Der Content Manager öffnet sich.
 
