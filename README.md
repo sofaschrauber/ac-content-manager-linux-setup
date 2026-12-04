@@ -27,7 +27,6 @@ Das Programm startet im Vollbild. Mit F11 oder Esc wechselst du ins Fenster.
 - Für schöne Schriften im Content Manager braucht es das Programm `protontricks`. Fehlt es, zeigt dir das Programm einen Hinweis. Installiere es dann über die Software-Verwaltung deiner Distribution.
 - Startet das Fenster nicht, fehlt auf manchen Systemen die Bibliothek `libxcb-cursor0` (Fedora und Nobara: `libxcb-cursor`).
 - Startet das Spiel nicht, probiere unter „Erweitert“ die Proton-Version `GE-Proton9-20`. Voreingestellt ist `GE-Proton11-7`.
-- Mit dem echten Spiel ist das Programm noch nicht getestet. Getestet sind nur die Oberfläche und die Auswertung mit einem Test-Skript.
 
 ## Was im Hintergrund passiert
 
@@ -87,7 +86,6 @@ The program starts in full screen. Press F11 or Esc to switch to a window.
 - For nice fonts in the Content Manager you need the program `protontricks`. If it is missing, the program shows a hint. Install it through your distribution's software manager.
 - If the window does not start, some systems lack the library `libxcb-cursor0` (Fedora and Nobara: `libxcb-cursor`).
 - If the game does not start, try the Proton version `GE-Proton9-20` under "Erweitert" (Advanced). The default is `GE-Proton11-7`.
-- The program has not yet been tested with the real game. Only the interface and the script output parsing were tested, using a test script.
 
 ## What happens behind the scenes
 
